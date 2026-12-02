@@ -1,0 +1,815 @@
+@page "/employees"
+@rendermode InteractiveServer
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Employees
+@using FaceIdManager.Web.DTOs.Common
+@using Microsoft.AspNetCore.Components.Forms
+
+@inject EmployeesApiClient EmployeesClient
+
+<PageTitle>Сотрудники | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Сотрудники</h1>
+            <p>Управление сотрудниками организации</p>
+        </div>
+
+        <button class="primary-button"
+                @onclick="OpenCreateModal">
+            + Добавить сотрудника
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+
+            <button class="alert-close"
+                    @onclick="() => errorMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    <!-- Search and filters -->
+    <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Поиск по ФИО, email, отделу или должности..."
+                   value="@searchText"
+                   @oninput="OnSearchInputAsync" />
+        </div>
+
+        <select class="filter-select"
+                @bind="statusFilter"
+                @bind:after="OnFiltersChangedAsync">
+            <option value="all">Все сотрудники</option>
+            <option value="active">Активные</option>
+            <option value="inactive">Неактивные</option>
+        </select>
+
+        <select class="filter-select"
+                @bind="selectedDepartmentId"
+                @bind:after="OnFiltersChangedAsync">
+            <option value="">Все подразделения</option>
+
+            @foreach (var department in departments)
+            {
+                <option value="@department.Id">
+                    @department.Name
+                </option>
+            }
+        </select>
+
+        <select class="filter-select"
+                @bind="selectedPositionId"
+                @bind:after="OnFiltersChangedAsync">
+            <option value="">Все должности</option>
+
+            @foreach (var position in positions)
+            {
+                <option value="@position.Id">
+                    @position.Name
+                </option>
+            }
+        </select>
+
+        <button class="secondary-button"
+                @onclick="RefreshDataAsync"
+                disabled="@isLoading">
+            Обновить
+        </button>
+
+    </div>
+
+    <!-- Employees table -->
+    <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                Загрузка сотрудников...
+            </div>
+        }
+        else if (employeesPage.Items.Count == 0)
+        {
+            <div class="employees-state">
+                <h3>Сотрудники не найдены</h3>
+                <p>Измени параметры поиска или добавь нового сотрудника.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Сотрудник</th>
+                        <th>Email</th>
+                        <th>Подразделение</th>
+                        <th>Должность</th>
+                        <th>Статус</th>
+                        <th>Дата добавления</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var employee in employeesPage.Items)
+                    {
+                        <tr @key="employee.Id">
+
+                            <td>
+                                <div class="employee-name">
+                                    @employee.FullName
+                                </div>
+                            </td>
+
+                            <td>@employee.Email</td>
+
+                            <td>@employee.DepartmentName</td>
+
+                            <td>@employee.PositionName</td>
+
+                            <td>
+                                <span class="status-badge @(employee.IsActive ? "status-active" : "status-inactive")">
+                                    @(employee.IsActive ? "Активен" : "Неактивен")
+                                </span>
+                            </td>
+
+                            <td>
+                                @employee.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")
+                            </td>
+
+                            <td>
+                                <div class="employee-actions">
+
+                                    <button class="action-button edit-action"
+                                            title="Редактировать"
+                                            @onclick="() => OpenEditModal(employee)">
+                                        Изменить
+                                    </button>
+
+                                    <button class="action-button delete-action"
+                                            title="Удалить"
+                                            @onclick="() => AskDelete(employee)">
+                                        Удалить
+                                    </button>
+
+                                </div>
+                            </td>
+
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+    <!-- Pagination -->
+    <div class="employees-footer">
+
+        <div>
+            Всего найдено:
+            <strong>@employeesPage.TotalCount</strong>
+
+            <span>
+                Показано:
+                <strong>@employeesPage.Items.Count</strong>
+            </span>
+        </div>
+
+        @if (employeesPage.TotalPages > 1)
+        {
+            <div class="pagination">
+
+                <button class="secondary-button"
+                        disabled="@(currentPage <= 1 || isLoading)"
+                        @onclick="PreviousPageAsync">
+                    ← Назад
+                </button>
+
+                <span>
+                    Страница <strong>@employeesPage.Page</strong>
+                    из <strong>@employeesPage.TotalPages</strong>
+                </span>
+
+                <button class="secondary-button"
+                        disabled="@(currentPage >= employeesPage.TotalPages || isLoading)"
+                        @onclick="NextPageAsync">
+                    Вперёд →
+                </button>
+
+            </div>
+        }
+
+    </div>
+
+</div>
+
+
+<!-- Create / Edit modal -->
+@if (isModalOpen)
+{
+    <div class="modal-backdrop">
+
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <div>
+                    <h2>
+                        @(isEditMode
+                            ? "Редактирование сотрудника"
+                            : "Новый сотрудник")
+                    </h2>
+
+                    <p>
+                        @(isEditMode
+                            ? "Изменение информации о сотруднике"
+                            : "Заполни информацию о новом сотруднике")
+                    </p>
+                </div>
+
+                <button class="modal-close"
+                        @onclick="CloseModal">
+                    ×
+                </button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(modalError))
+            {
+                <div class="employees-alert error-alert">
+                    @modalError
+                </div>
+            }
+
+            <EditForm Model="formModel"
+                      OnValidSubmit="SaveEmployeeAsync">
+
+                <DataAnnotationsValidator />
+
+                <div class="form-grid">
+
+                    <div class="form-group">
+                        <label>Фамилия *</label>
+
+                        <InputText @bind-Value="formModel.LastName"
+                                   placeholder="Иванов" />
+
+                        <ValidationMessage For="@(() => formModel.LastName)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Имя *</label>
+
+                        <InputText @bind-Value="formModel.FirstName"
+                                   placeholder="Иван" />
+
+                        <ValidationMessage For="@(() => formModel.FirstName)" />
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Отчество</label>
+
+                        <InputText @bind-Value="formModel.MiddleName"
+                                   placeholder="Иванович" />
+
+                        <ValidationMessage For="@(() => formModel.MiddleName)" />
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Email *</label>
+
+                        <InputText @bind-Value="formModel.Email"
+                                   type="email"
+                                   placeholder="employee@example.com" />
+
+                        <ValidationMessage For="@(() => formModel.Email)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Подразделение *</label>
+
+                        <InputSelect @bind-Value="formModel.DepartmentId">
+
+                            <option value="0">
+                                Выбери подразделение
+                            </option>
+
+                            @foreach (var department in departments)
+                            {
+                                <option value="@department.Id">
+                                    @department.Name
+                                </option>
+                            }
+
+                        </InputSelect>
+
+                        <ValidationMessage For="@(() => formModel.DepartmentId)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Должность *</label>
+
+                        <InputSelect @bind-Value="formModel.PositionId">
+
+                            <option value="0">
+                                Выбери должность
+                            </option>
+
+                            @foreach (var position in positions)
+                            {
+                                <option value="@position.Id">
+                                    @position.Name
+                                </option>
+                            }
+
+                        </InputSelect>
+
+                        <ValidationMessage For="@(() => formModel.PositionId)" />
+                    </div>
+
+                    @if (isEditMode)
+                    {
+                        <div class="form-group full-width checkbox-group">
+
+                            <InputCheckbox @bind-Value="formModel.IsActive" />
+
+                            <label>Сотрудник активен</label>
+
+                        </div>
+                    }
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseModal"
+                            disabled="@isSaving">
+                        Отмена
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+
+                        @(isSaving
+                            ? "Сохранение..."
+                            : isEditMode
+                                ? "Сохранить изменения"
+                                : "Создать сотрудника")
+
+                    </button>
+
+                </div>
+
+            </EditForm>
+
+        </div>
+
+    </div>
+}
+
+
+<!-- Delete confirmation modal -->
+@if (employeeToDelete is not null)
+{
+    <div class="modal-backdrop">
+
+        <div class="confirm-modal">
+
+            <h2>Удаление сотрудника</h2>
+
+            <p>
+                Ты действительно хочешь удалить сотрудника
+                <strong>@employeeToDelete.FullName</strong>?
+            </p>
+
+            <p class="warning-text">
+                Это действие нельзя отменить.
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(deleteError))
+            {
+                <div class="employees-alert error-alert">
+                    @deleteError
+                </div>
+            }
+
+            <div class="modal-footer">
+
+                <button class="secondary-button"
+                        @onclick="CancelDelete"
+                        disabled="@isDeleting">
+                    Отмена
+                </button>
+
+                <button class="danger-button"
+                        @onclick="DeleteEmployeeAsync"
+                        disabled="@isDeleting">
+                    @(isDeleting ? "Удаление..." : "Удалить")
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+}
+
+
+@code {
+
+    // Data
+    private PagedResponse<EmployeeResponse> employeesPage = new();
+
+    private List<DepartmentOption> departments = [];
+    private List<PositionOption> positions = [];
+
+    private EmployeeFormModel formModel = new();
+
+    // Search and filters
+    private string searchText = string.Empty;
+    private string statusFilter = "all";
+
+    private long? selectedDepartmentId;
+    private long? selectedPositionId;
+
+    // Pagination
+    private int currentPage = 1;
+    private const int PageSize = 20;
+
+    // Search cancellation
+    private CancellationTokenSource? searchCts;
+
+    // UI state
+    private bool isLoading;
+    private bool isModalOpen;
+    private bool isEditMode;
+    private bool isSaving;
+    private bool isDeleting;
+
+    private long editingEmployeeId;
+
+    // Error messages
+    private string? errorMessage;
+    private string? modalError;
+    private string? deleteError;
+
+    private EmployeeResponse? employeeToDelete;
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadLookupsAsync();
+        await LoadDataAsync();
+    }
+
+
+    // Load departments and positions once.
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            var departmentsTask = EmployeesClient.GetDepartmentsAsync();
+            var positionsTask = EmployeesClient.GetPositionsAsync();
+
+            await Task.WhenAll(departmentsTask, positionsTask);
+
+            departments = await departmentsTask;
+            positions = await positionsTask;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = GetErrorMessage(ex);
+        }
+    }
+
+
+    // Load employees using server-side filtering.
+    private async Task LoadDataAsync(
+        CancellationToken cancellationToken = default)
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var activeFilter = statusFilter switch
+            {
+                "active" => true,
+                "inactive" => false,
+                _ => (bool?)null
+            };
+
+            employeesPage = await EmployeesClient.GetEmployeesAsync(
+                search: searchText,
+                isActive: activeFilter,
+                departmentId: selectedDepartmentId,
+                positionId: selectedPositionId,
+                page: currentPage,
+                pageSize: PageSize,
+                cancellationToken: cancellationToken
+            );
+
+            // Correct the page if it no longer exists.
+            if (employeesPage.TotalPages > 0 &&
+                currentPage > employeesPage.TotalPages)
+            {
+                currentPage = employeesPage.TotalPages;
+
+                employeesPage = await EmployeesClient.GetEmployeesAsync(
+                    search: searchText,
+                    isActive: activeFilter,
+                    departmentId: selectedDepartmentId,
+                    positionId: selectedPositionId,
+                    page: currentPage,
+                    pageSize: PageSize,
+                    cancellationToken: cancellationToken
+                );
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer request replaced this one.
+        }
+        catch (Exception ex)
+        {
+            errorMessage = GetErrorMessage(ex);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+
+    // Search with 300 ms debounce.
+    private async Task OnSearchInputAsync(ChangeEventArgs args)
+    {
+        searchText = args.Value?.ToString() ?? string.Empty;
+
+        searchCts?.Cancel();
+
+        var currentCts = new CancellationTokenSource();
+
+        searchCts = currentCts;
+
+        try
+        {
+            await Task.Delay(300, currentCts.Token);
+
+            currentPage = 1;
+
+            await LoadDataAsync(currentCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // User continued typing.
+        }
+        finally
+        {
+            if (ReferenceEquals(searchCts, currentCts))
+            {
+                searchCts = null;
+            }
+
+            currentCts.Dispose();
+        }
+    }
+
+
+    // Apply filters immediately.
+    private async Task OnFiltersChangedAsync()
+    {
+        searchCts?.Cancel();
+
+        currentPage = 1;
+
+        await LoadDataAsync();
+    }
+
+
+    // Refresh current page.
+    private async Task RefreshDataAsync()
+    {
+        searchCts?.Cancel();
+
+        await LoadDataAsync();
+    }
+
+
+    // Pagination.
+    private async Task PreviousPageAsync()
+    {
+        if (currentPage <= 1)
+            return;
+
+        searchCts?.Cancel();
+
+        currentPage--;
+
+        await LoadDataAsync();
+    }
+
+
+    private async Task NextPageAsync()
+    {
+        if (currentPage >= employeesPage.TotalPages)
+            return;
+
+        searchCts?.Cancel();
+
+        currentPage++;
+
+        await LoadDataAsync();
+    }
+
+
+    // Create employee.
+    private void OpenCreateModal()
+    {
+        formModel = new EmployeeFormModel();
+
+        isEditMode = false;
+        editingEmployeeId = 0;
+
+        modalError = null;
+        isModalOpen = true;
+    }
+
+
+    // Edit employee.
+    private void OpenEditModal(EmployeeResponse employee)
+    {
+        formModel = new EmployeeFormModel
+        {
+            FirstName = employee.FirstName,
+            LastName = employee.LastName,
+            MiddleName = employee.MiddleName,
+            Email = employee.Email,
+            DepartmentId = employee.DepartmentId,
+            PositionId = employee.PositionId,
+            IsActive = employee.IsActive
+        };
+
+        isEditMode = true;
+        editingEmployeeId = employee.Id;
+
+        modalError = null;
+        isModalOpen = true;
+    }
+
+
+    private void CloseModal()
+    {
+        if (isSaving)
+            return;
+
+        isModalOpen = false;
+        modalError = null;
+    }
+
+
+    // Save employee.
+    private async Task SaveEmployeeAsync()
+    {
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            if (isEditMode)
+            {
+                var request = new UpdateEmployeeRequest
+                {
+                    FirstName = formModel.FirstName,
+                    LastName = formModel.LastName,
+                    MiddleName = formModel.MiddleName,
+                    Email = formModel.Email,
+                    DepartmentId = formModel.DepartmentId,
+                    PositionId = formModel.PositionId,
+                    IsActive = formModel.IsActive
+                };
+
+                await EmployeesClient.UpdateEmployeeAsync(
+                    editingEmployeeId,
+                    request
+                );
+            }
+            else
+            {
+                await EmployeesClient.CreateEmployeeAsync(formModel);
+
+                // A new employee may be on the first page.
+                currentPage = 1;
+            }
+
+            isModalOpen = false;
+
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = GetErrorMessage(ex);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+
+    // Delete employee.
+    private void AskDelete(EmployeeResponse employee)
+    {
+        employeeToDelete = employee;
+        deleteError = null;
+    }
+
+
+    private void CancelDelete()
+    {
+        if (isDeleting)
+            return;
+
+        employeeToDelete = null;
+        deleteError = null;
+    }
+
+
+    private async Task DeleteEmployeeAsync()
+    {
+        if (employeeToDelete is null)
+            return;
+
+        isDeleting = true;
+        deleteError = null;
+
+        try
+        {
+            var isLastItemOnPage = employeesPage.Items.Count == 1;
+
+            await EmployeesClient.DeleteEmployeeAsync(
+                employeeToDelete.Id
+            );
+
+            employeeToDelete = null;
+
+            if (isLastItemOnPage && currentPage > 1)
+            {
+                currentPage--;
+            }
+
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            deleteError = GetErrorMessage(ex);
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+
+
+    // Error handling.
+    private static string GetErrorMessage(Exception exception)
+    {
+        if (exception is HttpRequestException httpException)
+        {
+            return httpException.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Конфликт данных. Возможно, сотрудник с таким email уже существует.",
+
+                System.Net.HttpStatusCode.BadRequest =>
+                    "Сервер отклонил запрос. Проверь введённые данные.",
+
+                System.Net.HttpStatusCode.NotFound =>
+                    "Запрашиваемая запись не найдена.",
+
+                _ => httpException.Message
+            };
+        }
+
+        return exception.Message;
+    }
+
+
+    // Form model.
+    private class EmployeeFormModel : CreateEmployeeRequest
+    {
+        public bool IsActive { get; set; } = true;
+    }
+
+}

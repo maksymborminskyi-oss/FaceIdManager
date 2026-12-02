@@ -1,0 +1,41 @@
+﻿@inherits LayoutComponentBase
+
+<div class="app-shell">
+
+    <aside class="sidebar">
+        <NavMenu />
+    </aside>
+
+    <div class="main-panel">
+
+        <header class="topbar">
+            <div class="topbar-heading">
+                <span class="topbar-label">FACE ID MANAGEMENT SYSTEM</span>
+                <span class="topbar-title">Система управления доступом</span>
+            </div>
+
+            <div class="topbar-right">
+                <div class="system-status">
+                    <span class="status-indicator"></span>
+                    Система управления
+                </div>
+            </div>
+        </header>
+
+        <main class="content-area">
+            @Body
+        </main>
+
+        <footer class="app-footer">
+            <span>FaceIdManager</span>
+            <span>Система биометрического контроля доступа</span>
+        </footer>
+
+    </div>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Произошла непредвиденная ошибка.
+    <a href="." class="reload">Перезагрузить</a>
+    <button type="button" class="dismiss">×</button>
+</div>

@@ -1,0 +1,49 @@
+# .NET
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+
+# IDE
+.idea/
+.vscode/
+
+# User secrets and environment
+.env
+.env.*
+!.env.example
+secrets/
+appsettings.Development.json
+
+# Biometric data and uploaded models
+FaceIdManager.Api/Storage/Faces/
+FaceIdManager.Api/Storage/BuildingModels/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+
+# ML model weights
+*.onnx
+*.pth
+*.pt
+
+# Local source backups
+backups/
