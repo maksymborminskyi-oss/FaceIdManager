@@ -1,0 +1,474 @@
+@page "/faces"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Faces
+@using FaceIdManager.Web.DTOs.Employees
+@using Microsoft.AspNetCore.Components.Forms
+
+@inject FacesApiClient FacesClient
+@inject EmployeesApiClient EmployeesClient
+
+<PageTitle>Обличчя | FaceIdManager</PageTitle>
+
+<div class="faces-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Обличчя</h1>
+            <p>Керування фотографіями для розпізнавання працівників</p>
+        </div>
+
+        <button class="primary-button"
+                @onclick="OpenCreateModal">
+            + Зареєструвати обличчя
+        </button>
+    </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+            <button class="alert-close"
+                    @onclick="() => errorMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    <div class="employees-statistics">
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього фотографій</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : totalFaces)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Працівників з обличчям</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : employeesWithFaces)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Без фотографії</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : employeesWithoutFaces)
+            </div>
+        </div>
+
+    </div>
+
+        <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Пошук за ПІБ працівника..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <button class="secondary-button"
+                @onclick="LoadDataAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+
+    </div>
+
+        <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                Завантаження фотографій...
+            </div>
+        }
+        else if (!FilteredFaces.Any())
+        {
+            <div class="employees-state">
+                <h3>Фотографій не знайдено</h3>
+                <p>Зареєструйте обличчя працівника або змініть пошуковий запит.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Фотографія</th>
+                        <th>Працівник</th>
+                        <th>ID обличчя</th>
+                        <th>Дата реєстрації</th>
+                        <th>Дії</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var face in FilteredFaces)
+                    {
+                        <tr @key="face.Id">
+                            <td>
+                                <img src="@GetPhotoUrl(face.PhotoPath)"
+                                     alt="Фотографія працівника"
+                                     class="face-photo" />
+                            </td>
+
+                            <td>
+                                <div class="employee-name">
+                                    @GetEmployeeName(face.UserId)
+                                </div>
+                            </td>
+
+                            <td>@face.Id</td>
+
+                            <td>
+                                @face.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                            </td>
+
+                            <td>
+                                <button class="action-button delete-action"
+                                        title="Видалити фотографію"
+                                        @onclick="() => OpenDeleteModal(face)">
+                                    Видалити
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+    @if (isModalOpen)
+    {
+        <div class="modal-overlay">
+            <div class="modal-container">
+
+                <div class="modal-header">
+                    <h2>Реєстрація обличчя</h2>
+
+                    <button class="modal-close"
+                            @onclick="CloseCreateModal">
+                        ×
+                    </button>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(modalError))
+                {
+                    <div class="employees-alert error-alert">
+                        @modalError
+                    </div>
+                }
+
+                <EditForm Model="this" OnValidSubmit="CreateFaceAsync">
+
+                    <div class="form-group">
+                        <label>Працівник</label>
+
+                        <InputSelect class="form-control"
+                                    @bind-Value="selectedUserId">
+                            <option value="0">Оберіть працівника</option>
+
+                            @foreach (var employee in employees)
+                            {
+                                <option value="@employee.Id">
+                                    @employee.FullName — @employee.Email
+                                </option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Фотографія</label>
+
+                        <InputFile OnChange="OnPhotoSelected"
+                                accept=".jpg,.jpeg,.png"
+                                class="form-control" />
+
+                        @if (selectedPhoto is not null)
+                        {
+                            <small>Вибраний файл: @selectedPhoto.Name</small>
+                        }
+
+                        <small>Допустимі формати: JPG, JPEG, PNG. Максимум 5 МБ.</small>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button"
+                                class="secondary-button"
+                                @onclick="CloseCreateModal">
+                            Скасувати
+                        </button>
+
+                        <button type="submit"
+                                class="primary-button"
+                                disabled="@isSaving">
+                            @(isSaving ? "Реєстрація..." : "Зареєструвати")
+                        </button>
+                    </div>
+
+                </EditForm>
+
+            </div>
+        </div>
+    }
+
+    @if (faceToDelete is not null)
+    {
+        <div class="modal-overlay">
+            <div class="modal-container">
+
+                <div class="modal-header">
+                    <h2>Видалення фотографії</h2>
+
+                    <button class="modal-close"
+                            @onclick="CloseDeleteModal">
+                        ×
+                    </button>
+                </div>
+
+                <p>
+                    Ви справді хочете видалити фотографію працівника
+                    <strong>@GetEmployeeName(faceToDelete.UserId)</strong>?
+                </p>
+
+                @if (!string.IsNullOrWhiteSpace(modalError))
+                {
+                    <div class="employees-alert error-alert">
+                        @modalError
+                    </div>
+                }
+
+                <div class="modal-footer">
+                    <button class="secondary-button"
+                            @onclick="CloseDeleteModal">
+                        Скасувати
+                    </button>
+
+                    <button class="danger-button"
+                            @onclick="DeleteFaceAsync"
+                            disabled="@isDeleting">
+                        @(isDeleting ? "Видалення..." : "Видалити")
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    }
+
+</div>
+
+@code {
+    private List<FaceResponse> faces = [];
+    private List<EmployeeResponse> employees = [];
+
+    private bool isLoading;
+    private bool isSaving;
+    private bool isDeleting;
+    private bool isModalOpen;
+
+    private string searchText = string.Empty;
+    private string? errorMessage;
+    private string? modalError;
+
+    private long selectedUserId;
+    private IBrowserFile? selectedPhoto;
+
+    private FaceResponse? faceToDelete;
+
+    private int totalFaces => faces.Count;
+
+    private int employeesWithFaces =>
+        faces.Select(face => face.UserId).Distinct().Count();
+
+    private int employeesWithoutFaces =>
+        Math.Max(0, employees.Count - employeesWithFaces);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var facesTask = FacesClient.GetFacesAsync();
+
+            var employeesResult = new List<EmployeeResponse>();
+
+            var firstPage = await EmployeesClient.GetEmployeesAsync(
+                page: 1,
+                pageSize: 100);
+
+            employeesResult.AddRange(firstPage.Items);
+
+            for (var page = 2; page <= firstPage.TotalPages; page++)
+            {
+                var result = await EmployeesClient.GetEmployeesAsync(
+                    page: page,
+                    pageSize: 100);
+
+                employeesResult.AddRange(result.Items);
+            }
+
+            faces = await facesTask;
+            employees = employeesResult;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити дані. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private IEnumerable<FaceResponse> FilteredFaces =>
+    faces.Where(face =>
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+        {
+            return true;
+        }
+
+        var employee = employees.FirstOrDefault(
+            item => item.Id == face.UserId);
+
+        return employee is not null &&
+               employee.FullName.Contains(
+                   searchText.Trim(),
+                   StringComparison.OrdinalIgnoreCase);
+    });
+
+    private string GetEmployeeName(long userId)
+    {
+        var employee = employees.FirstOrDefault(
+            item => item.Id == userId);
+
+        return employee?.FullName ?? $"Працівник №{userId}";
+    }
+
+    private string GetPhotoUrl(string photoPath)
+    {
+        return $"http://localhost:5190/{photoPath.Replace("\\", "/")}";
+    }
+
+    private void OpenCreateModal()
+    {
+        selectedUserId = 0;
+        selectedPhoto = null;
+        modalError = null;
+        isModalOpen = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        isModalOpen = false;
+        selectedUserId = 0;
+        selectedPhoto = null;
+        modalError = null;
+    }
+
+    private void OnPhotoSelected(InputFileChangeEventArgs args)
+    {
+        selectedPhoto = args.File;
+        modalError = null;
+    }
+
+    private async Task CreateFaceAsync()
+    {
+        if (selectedUserId <= 0)
+        {
+            modalError = "Оберіть працівника.";
+            return;
+        }
+
+        if (selectedPhoto is null)
+        {
+            modalError = "Оберіть фотографію.";
+            return;
+        }
+
+        if (selectedPhoto.Size > 5 * 1024 * 1024)
+        {
+            modalError = "Розмір фотографії не повинен перевищувати 5 МБ.";
+            return;
+        }
+
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            await using var stream = selectedPhoto.OpenReadStream(
+                maxAllowedSize: 5 * 1024 * 1024);
+
+            await FacesClient.CreateFaceAsync(
+                selectedUserId,
+                stream,
+                selectedPhoto.Name);
+
+            CloseCreateModal();
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            modalError = "Не вдалося зареєструвати обличчя. Перевірте фотографію та спробуйте ще раз.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenDeleteModal(FaceResponse face)
+    {
+        faceToDelete = face;
+        modalError = null;
+    }
+
+    private void CloseDeleteModal()
+    {
+        faceToDelete = null;
+        modalError = null;
+    }
+
+    private async Task DeleteFaceAsync()
+    {
+        if (faceToDelete is null)
+        {
+            return;
+        }
+
+        isDeleting = true;
+        modalError = null;
+
+        try
+        {
+            await FacesClient.DeleteFaceAsync(faceToDelete.Id);
+
+            CloseDeleteModal();
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            modalError = "Не вдалося видалити фотографію обличчя. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+}

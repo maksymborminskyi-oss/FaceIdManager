@@ -1,0 +1,594 @@
+@page "/buildings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Buildings
+@using Microsoft.AspNetCore.Components.Forms
+@using System.ComponentModel.DataAnnotations
+
+@inject BuildingsApiClient BuildingsClient
+
+<PageTitle>Будівлі | FaceIdManager</PageTitle>
+
+<div class="buildings-page">
+
+    <div class="page-heading">
+        <div>
+            <h1>Будівлі</h1>
+            <p>Керування будівлями та візуалізація інфраструктури контролю доступу</p>
+        </div>
+
+        <div class="buildings-heading-actions">
+            <button type="button"
+                    class="primary-button"
+                    @onclick="OpenCreateModal">
+                + Додати будівлю
+            </button>
+
+            <button type="button"
+                    class="secondary-button"
+                    @onclick="LoadBuildingsAsync"
+                    disabled="@isLoading">
+                Оновити
+            </button>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="buildings-state">
+            <div class="building-state-indicator"></div>
+            <p>Завантаження списку будівель...</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="buildings-state buildings-state-error">
+            <h2>Не вдалося завантажити будівлі</h2>
+            <p>@errorMessage</p>
+
+            <button type="button"
+                    class="secondary-button"
+                    @onclick="LoadBuildingsAsync">
+                Повторити
+            </button>
+        </div>
+    }
+    else if (buildings.Count == 0)
+    {
+        <div class="buildings-state">
+            <h2>Будівлі не зареєстровані</h2>
+            <p>У системі поки немає зареєстрованих будівель.</p>
+        </div>
+    }
+    else
+    {
+        <div class="buildings-summary">
+            <div class="buildings-summary-item">
+                <span>Усього будівель</span>
+                <strong>@buildings.Count</strong>
+            </div>
+
+            <div class="buildings-summary-item">
+                <span>Активні</span>
+                <strong>@buildings.Count(x => x.IsActive)</strong>
+            </div>
+
+            <div class="buildings-summary-item">
+                <span>Із 3D-моделлю</span>
+                <strong>@buildings.Count(x => x.HasActiveModel)</strong>
+            </div>
+
+            <div class="buildings-summary-item">
+                <span>Точки доступу</span>
+                <strong>@buildings.Sum(x => x.AccessPointsCount)</strong>
+            </div>
+        </div>
+
+        <div class="buildings-list">
+            @foreach (var building in buildings)
+            {
+                <article class="building-card" @key="building.Id">
+
+                    <div class="building-card-main">
+                        <div class="building-card-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M4 21V5.5L12 2L20 5.5V21"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round" />
+                                <path d="M9 21V16H15V21M8 8H9M15 8H16M8 12H9M15 12H16"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linecap="round" />
+                            </svg>
+                        </div>
+
+                        <div class="building-card-heading">
+                            <div class="building-card-title">
+                                <h2>@building.Name</h2>
+
+                                <span class="building-status-badge @(building.IsActive ? "active" : "inactive")">
+                                    <span></span>
+                                    @(building.IsActive ? "Активна" : "Неактивна")
+                                </span>
+                            </div>
+
+                            <p>@building.Location</p>
+
+                            <span class="building-card-code">
+                                @building.Code
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="building-card-meta">
+                        <div>
+                            <span>Точки доступу</span>
+                            <strong>@building.AccessPointsCount</strong>
+                        </div>
+
+                        <div>
+                            <span>3D-модель</span>
+                            <strong class="@(building.HasActiveModel ? "model-available" : "model-missing")">
+                                @(building.HasActiveModel ? "Завантажена" : "Відсутня")
+                            </strong>
+                        </div>
+
+                        <div>
+                            <span>Останнє завантаження</span>
+                            <strong>
+                                @(building.ModelUploadedAt?.ToLocalTime().ToString("dd.MM.yyyy") ?? "—")
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="building-card-actions">
+                        @if (building.HasActiveModel)
+                        {
+                            <a href="@($"/buildings/{building.Id}")" class="primary-button">
+                                Відкрити 3D-модель <span aria-hidden="true">→</span>
+                            </a>
+                        }
+                        else
+                        {
+                            <a href="@($"/buildings/{building.Id}")" class="secondary-button">
+                                Докладніше <span aria-hidden="true">→</span>
+                            </a>
+                        }
+
+                        <button type="button"
+                                class="action-button edit-action"
+                                @onclick="() => OpenEditModal(building)">
+                            Змінити
+                        </button>
+
+                        <button type="button"
+                                class="action-button delete-action"
+                                @onclick="() => AskDelete(building)">
+                            Видалити
+                        </button>
+                    </div>
+
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@if (isModalOpen)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <div>
+                    <h2>@(isEditMode ? "Редагування будівлі" : "Нова будівля")</h2>
+                    <p>
+                        @(isEditMode
+                            ? "Зміна інформації про будівлю"
+                            : "Реєстрація нової будівлі в системі")
+                    </p>
+                </div>
+
+                <button type="button"
+                        class="modal-close"
+                        @onclick="CloseModal"
+                        disabled="@isSaving">
+                    ×
+                </button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(modalError))
+            {
+                <div class="employees-alert error-alert">
+                    @modalError
+                </div>
+            }
+
+            <EditForm Model="formModel" OnValidSubmit="SaveBuildingAsync">
+                <DataAnnotationsValidator />
+
+                <div class="form-grid">
+
+                    <div class="form-group full-width">
+                        <label>Код будівлі *</label>
+
+                        <InputText @bind-Value="formModel.Code"
+                                   placeholder="Наприклад, MAIN_BUILDING"
+                                   disabled="@isEditMode" />
+
+                        <ValidationMessage For="@(() => formModel.Code)" />
+
+                        @if (isEditMode)
+                        {
+                            <small>Код будівлі не можна змінити після створення.</small>
+                        }
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Назва *</label>
+
+                        <InputText @bind-Value="formModel.Name"
+                                   placeholder="Головний корпус" />
+
+                        <ValidationMessage For="@(() => formModel.Name)" />
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Місцезнаходження *</label>
+
+                        <InputText @bind-Value="formModel.Location"
+                                   placeholder="Адреса або опис розташування" />
+
+                        <ValidationMessage For="@(() => formModel.Location)" />
+                    </div>
+
+                    <div class="form-group full-width checkbox-group">
+                        <label>
+                            <InputCheckbox @bind-Value="formModel.IsActive" />
+                            Будівля активна
+                        </label>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseModal"
+                            disabled="@isSaving">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving
+                            ? "Збереження..."
+                            : isEditMode
+                                ? "Зберегти зміни"
+                                : "Створити будівлю")
+                    </button>
+
+                </div>
+            </EditForm>
+
+        </div>
+    </div>
+}
+
+@if (buildingToDelete is not null)
+{
+    <div class="modal-backdrop">
+        <div class="confirm-modal">
+
+            <h2>Видалення будівлі</h2>
+
+            <p>
+                Ви справді бажаєте видалити будівлю
+                <strong>@buildingToDelete.Name</strong>
+                (@buildingToDelete.Code)?
+            </p>
+
+            <p class="warning-text">
+                Видалення неможливе, якщо будівля має 3D-моделі
+                або прив’язані точки доступу.
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(deleteError))
+            {
+                <div class="employees-alert error-alert">
+                    @deleteError
+                </div>
+            }
+
+            <div class="modal-footer">
+
+                @if (buildingToDelete.AccessPointsCount > 0)
+                {
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="DetachAccessPointsAsync"
+                            disabled="@isDeleting">
+                        Відв’язати точки доступу
+                        (@buildingToDelete.AccessPointsCount)
+                    </button>
+                }
+
+                <button type="button"
+                        class="secondary-button"
+                        @onclick="CancelDelete"
+                        disabled="@isDeleting">
+                    Скасувати
+                </button>
+
+                <button type="button"
+                        class="danger-button"
+                        @onclick="DeleteBuildingAsync"
+                        disabled="@isDeleting">
+                    @(isDeleting ? "Видалення..." : "Видалити")
+                </button>
+
+            </div>
+
+        </div>
+    </div>
+}
+
+@code {
+    private List<BuildingResponse> buildings = [];
+
+    private BuildingFormModel formModel = new();
+
+    private bool isModalOpen;
+    private bool isEditMode;
+    private bool isSaving;
+    private bool isDeleting;
+
+    private long editingBuildingId;
+
+    private string? modalError;
+    private string? deleteError;
+
+    private BuildingResponse? buildingToDelete;
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBuildingsAsync();
+    }
+
+    private void OpenCreateModal()
+    {
+        formModel = new BuildingFormModel();
+
+        isEditMode = false;
+        editingBuildingId = 0;
+
+        modalError = null;
+        isModalOpen = true;
+    }
+
+    private void OpenEditModal(BuildingResponse building)
+    {
+        formModel = new BuildingFormModel
+        {
+            Code = building.Code,
+            Name = building.Name,
+            Location = building.Location,
+            IsActive = building.IsActive
+        };
+
+        isEditMode = true;
+        editingBuildingId = building.Id;
+
+        modalError = null;
+        isModalOpen = true;
+    }
+
+    private void CloseModal()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        isModalOpen = false;
+        modalError = null;
+    }
+
+    private void AskDelete(BuildingResponse building)
+    {
+        buildingToDelete = building;
+        deleteError = null;
+    }
+
+    private void CancelDelete()
+    {
+        if (isDeleting)
+        {
+            return;
+        }
+
+        buildingToDelete = null;
+        deleteError = null;
+    }
+
+    private async Task DetachAccessPointsAsync()
+    {
+        if (buildingToDelete is null)
+        {
+            return;
+        }
+
+        isDeleting = true;
+        deleteError = null;
+
+        try
+        {
+            var detachedCount = await BuildingsClient.DetachAccessPointsAsync(
+                buildingToDelete.Id);
+
+            buildingToDelete.AccessPointsCount = 0;
+
+            await LoadBuildingsAsync();
+
+            deleteError = $"Успішно відв’язано точок доступу: {detachedCount}. Тепер можна видалити будівлю.";
+        }
+        catch (Exception)
+        {
+            deleteError = "Не вдалося відв’язати точки доступу. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+
+    private async Task DeleteBuildingAsync()
+    {
+        if (buildingToDelete is null)
+        {
+            return;
+        }
+
+        isDeleting = true;
+        deleteError = null;
+
+        try
+        {
+            await BuildingsClient.DeleteBuildingAsync(
+                buildingToDelete.Id);
+
+            buildingToDelete = null;
+
+            await LoadBuildingsAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            deleteError = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Видалення неможливе: будівля має пов’язані 3D-моделі або точки доступу.",
+                System.Net.HttpStatusCode.NotFound =>
+                    "Будівля більше не існує.",
+                _ => "Не вдалося видалити будівлю. Спробуйте пізніше."
+            };
+        }
+        catch (Exception)
+        {
+            deleteError = "Не вдалося видалити будівлю. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+
+    private async Task SaveBuildingAsync()
+    {
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            if (isEditMode)
+            {
+                var request = new UpdateBuildingRequest
+                {
+                    Name = formModel.Name,
+                    Location = formModel.Location,
+                    IsActive = formModel.IsActive
+                };
+
+                await BuildingsClient.UpdateBuildingAsync(
+                    editingBuildingId,
+                    request);
+            }
+            else
+            {
+                var request = new CreateBuildingRequest
+                {
+                    Code = formModel.Code,
+                    Name = formModel.Name,
+                    Location = formModel.Location,
+                    IsActive = formModel.IsActive
+                };
+
+                await BuildingsClient.CreateBuildingAsync(request);
+            }
+
+            isModalOpen = false;
+
+            await LoadBuildingsAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            modalError = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Будівля з таким кодом уже існує.",
+                System.Net.HttpStatusCode.BadRequest =>
+                    "Сервер відхилив запит. Перевірте введені дані.",
+                System.Net.HttpStatusCode.NotFound =>
+                    "Будівлю не знайдено.",
+                _ => "Не вдалося зберегти будівлю. Спробуйте пізніше."
+            };
+        }
+        catch (Exception)
+        {
+            modalError = "Не вдалося зберегти будівлю. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task LoadBuildingsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            buildings = await BuildingsClient.GetBuildingsAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити будівлі. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private sealed class BuildingFormModel
+    {
+        [Required(ErrorMessage = "Укажіть код будівлі.")]
+        [StringLength(100, MinimumLength = 2,
+            ErrorMessage = "Код має містити від 2 до 100 символів.")]
+        [RegularExpression(@"^[A-Za-z0-9_-]+$",
+            ErrorMessage = "Дозволені лише латинські літери, цифри, _ та -.")]
+        public string Code { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Укажіть назву будівлі.")]
+        [StringLength(150, MinimumLength = 2,
+            ErrorMessage = "Назва має містити від 2 до 150 символів.")]
+        public string Name { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Укажіть місцезнаходження будівлі.")]
+        [StringLength(255, MinimumLength = 2,
+            ErrorMessage = "Місцезнаходження має містити від 2 до 255 символів.")]
+        public string Location { get; set; } = string.Empty;
+
+        public bool IsActive { get; set; } = true;
+    }
+}

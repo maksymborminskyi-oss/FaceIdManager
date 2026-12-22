@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.Departments;
 using FaceIdManager.Api.Entities;
@@ -30,6 +31,7 @@ public class DepartmentsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<IActionResult> GetAll()
     {
         var departments = await _dbContext.Departments
@@ -44,6 +46,7 @@ public class DepartmentsController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<IActionResult> GetDepartmentById(long id)
     {
         var department = await _dbContext.Departments
@@ -58,6 +61,7 @@ public class DepartmentsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> CreateDepartment(
         CreateDepartmentRequest createDepartment
     )
@@ -105,6 +109,7 @@ public class DepartmentsController : ControllerBase
     }
  
     [HttpPut("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> UpdateDepartment(
         long id,
         UpdateDepartmentRequest request
@@ -150,6 +155,7 @@ public class DepartmentsController : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> DeleteDepartment(
         long id
     )
@@ -197,6 +203,7 @@ public class DepartmentsController : ControllerBase
     // PUT: api/departments/{id}/transefer-users
     // Transfer of all employees to a new branch.
     [HttpPut("{id:long}/transfer-users")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> TransferUsers(
         long id,
         TransferUsersRequest request
@@ -251,6 +258,7 @@ public class DepartmentsController : ControllerBase
 
     // PUT: /api/departments/{id}/transfer-and-delete
     [HttpPut("{id:long}/transfer-and-delete")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> TransferAndDelete(
         long id,
         TransferUsersRequest request

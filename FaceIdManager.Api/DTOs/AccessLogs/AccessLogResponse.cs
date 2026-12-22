@@ -12,6 +12,8 @@ public class AccessLogResponse
 
     public long? UserId { get; set; }
 
+    public string? UserName { get; set; }
+
     public double? SimilarityScore { get; set; }
 
     public DateTime Timestamp { get; set; }

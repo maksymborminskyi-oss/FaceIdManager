@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.Positions;
 using FaceIdManager.Api.Entities;
@@ -18,6 +19,7 @@ public class PositionsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<ActionResult<List<PositionResponse>>> GetPositions()
     {
         var position = await _dbContext.Positions
@@ -35,6 +37,7 @@ public class PositionsController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<ActionResult<PositionResponse>> GetPositionById(long id)
     {
         var position = await _dbContext.Positions
@@ -58,6 +61,7 @@ public class PositionsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<PositionResponse>> CreatePosition(
         CreatePositionRequest request
     )
@@ -111,6 +115,7 @@ public class PositionsController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<PositionResponse>> UpdatePosition(
         long id,
         UpdatePositionRequest request
@@ -157,6 +162,7 @@ public class PositionsController : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> DeletePosition(long id)
     {
         var position = await _dbContext.Positions

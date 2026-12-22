@@ -1,0 +1,708 @@
+@page "/departments"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using Microsoft.AspNetCore.Components.Forms
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Departments
+@using FaceIdManager.Web.DTOs.Employees
+
+@inject DepartmentsApiClient DepartmentsClient
+@inject EmployeesApiClient EmployeesClient
+
+<PageTitle>Відділи | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Відділи</h1>
+            <p>Керування організаційною структурою</p>
+        </div>
+
+        <button class="primary-button"
+                @onclick="OpenCreateModal">
+            + Додати відділ
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+
+            <button class="alert-close"
+                    @onclick="() => errorMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="employees-alert success-alert">
+            @successMessage
+
+            <button class="alert-close"
+                    @onclick="() => successMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    <div class="employees-statistics">
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього відділів</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : departments.Count)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього працівників</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : employees.Count)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Порожні відділи</div>
+            <div class="statistic-value">
+                @(isLoading
+                    ? "..."
+                    : departments.Count(department =>
+                        GetEmployeesCount(department.Id) == 0))
+            </div>
+        </div>
+
+    </div>
+
+    <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Пошук за назвою або описом..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <button class="secondary-button"
+                @onclick="LoadDataAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+
+    </div>
+
+    <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                Завантаження відділів...
+            </div>
+        }
+        else if (FilteredDepartments.Count == 0)
+        {
+            <div class="employees-state">
+                <h3>Відділи не знайдено</h3>
+                <p>Змініть параметри пошуку або створіть новий відділ.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Назва відділу</th>
+                        <th>Опис</th>
+                        <th>Працівники</th>
+                        <th>Дата створення</th>
+                        <th>Дії</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var department in FilteredDepartments)
+                    {
+                        <tr @key="department.Id">
+
+                            <td>
+                                <div class="employee-name">
+                                    @department.Name
+                                </div>
+                            </td>
+
+                            <td>
+                                @(string.IsNullOrWhiteSpace(department.Description)
+                                    ? "—"
+                                    : department.Description)
+                            </td>
+
+                            <td>
+                                @GetEmployeesCount(department.Id)
+                            </td>
+
+                            <td>
+                                @department.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")
+                            </td>
+
+                            <td>
+                                <div class="employee-actions">
+
+                                    <button class="action-button edit-action"
+                                            @onclick="() => OpenEditModal(department)">
+                                        Змінити
+                                    </button>
+
+                                    <button class="action-button delete-action"
+                                            @onclick="() => OpenDeleteModal(department)">
+                                        Видалити
+                                    </button>
+
+                                </div>
+                            </td>
+
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+</div>
+
+@if (isCreateModalOpen)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <h2>Додати відділ</h2>
+
+                <button class="modal-close"
+                        @onclick="CloseCreateModal">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="createRequest"
+                      OnValidSubmit="CreateDepartmentAsync">
+
+                <DataAnnotationsValidator />
+
+                <div class="modal-body">
+
+                    <div class="form-group">
+                        <label>Назва відділу *</label>
+
+                        <InputText class="form-control"
+                                   @bind-Value="createRequest.Name" />
+
+                        <ValidationMessage For="@(() => createRequest.Name)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Описание</label>
+
+                        <InputTextArea class="form-control"
+                                       @bind-Value="createRequest.Description" />
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseCreateModal">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Збереження..." : "Створити відділ")
+                    </button>
+
+                </div>
+
+            </EditForm>
+
+        </div>
+    </div>
+}
+
+@if (isEditModalOpen)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <h2>Редагувати відділ</h2>
+
+                <button class="modal-close"
+                        @onclick="CloseEditModal">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="updateRequest"
+                      OnValidSubmit="UpdateDepartmentAsync">
+
+                <DataAnnotationsValidator />
+
+                <div class="modal-body">
+
+                    <div class="form-group">
+                        <label>Назва відділу *</label>
+
+                        <InputText class="form-control"
+                                   @bind-Value="updateRequest.Name" />
+
+                        <ValidationMessage For="@(() => updateRequest.Name)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Описание</label>
+
+                        <InputTextArea class="form-control"
+                                       @bind-Value="updateRequest.Description" />
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseEditModal">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Збереження..." : "Зберегти")
+                    </button>
+
+                </div>
+
+            </EditForm>
+
+        </div>
+    </div>
+}
+
+@if (isDeleteModalOpen && selectedDepartment is not null)
+{
+    <div class="modal-backdrop">
+        <div class="confirm-modal">
+
+            <div class="modal-header">
+                <h2>Видалення відділу</h2>
+
+                <button class="modal-close"
+                        @onclick="CloseDeleteModal">
+                    ×
+                </button>
+            </div>
+
+            <div class="modal-body">
+                <p>
+                    Ви справді хочете видалити відділ
+                    <strong>@selectedDepartment.Name</strong>?
+                </p>
+
+                <p class="text-muted">
+                    Цю дію неможливо скасувати.
+                </p>
+            </div>
+
+            <div class="modal-footer">
+
+                <button class="secondary-button"
+                        @onclick="CloseDeleteModal">
+                    Скасувати
+                </button>
+
+                <button class="danger-button"
+                        @onclick="DeleteDepartmentAsync"
+                        disabled="@isSaving">
+                    @(isSaving ? "Видалення..." : "Видалити")
+                </button>
+
+            </div>
+
+        </div>
+    </div>
+}
+
+@if (isTransferModalOpen && selectedDepartment is not null)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <h2>Перенесення працівників</h2>
+
+                <button class="modal-close"
+                        @onclick="CloseTransferModal">
+                    ×
+                </button>
+            </div>
+
+            <div class="modal-body">
+
+                <p>
+                    У відділі <strong>@selectedDepartment.Name</strong>
+                    працює
+                    <strong>@GetEmployeesCount(selectedDepartment.Id)</strong>
+                    працівників.
+                </p>
+
+                <div class="form-group">
+                    <label>Цільовий відділ *</label>
+
+                    <select class="form-control"
+                            @bind="targetDepartmentId">
+                        <option value="0">Виберіть відділ</option>
+
+                        @foreach (var department in departments
+                            .Where(d => d.Id != selectedDepartment.Id))
+                        {
+                            <option value="@department.Id">
+                                @department.Name
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <p class="text-muted">
+                    Виберіть, що зробити з початковим відділом.
+                </p>
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button class="secondary-button"
+                        @onclick="CloseTransferModal">
+                    Скасувати
+                </button>
+
+                <button class="secondary-button"
+                        @onclick="TransferUsersAsync"
+                        disabled="@isSaving">
+                    Перевести працівників
+                </button>
+
+                <button class="danger-button"
+                        @onclick="TransferAndDeleteAsync"
+                        disabled="@isSaving">
+                    Перевести й видалити відділ
+                </button>
+
+            </div>
+
+        </div>
+    </div>
+}
+
+@code {
+    private List<DepartmentResponse> departments = [];
+    private List<EmployeeResponse> employees = [];
+
+    private string searchText = string.Empty;
+    private string? errorMessage;
+
+    private string? successMessage;
+
+    private bool isLoading = true;
+
+    private bool isCreateModalOpen;
+    private bool isSaving;
+
+    private CreateDepartmentRequest createRequest = new();
+
+    private bool isEditModalOpen;
+    private long editingDepartmentId;
+
+    private UpdateDepartmentRequest updateRequest = new();
+
+    private List<DepartmentResponse> FilteredDepartments =>
+        departments
+            .Where(department =>
+                string.IsNullOrWhiteSpace(searchText) ||
+                department.Name.Contains(
+                    searchText,
+                    StringComparison.OrdinalIgnoreCase) ||
+                (department.Description?.Contains(
+                    searchText,
+                    StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            departments = await DepartmentsClient.GetDepartmentsAsync();
+
+            employees.Clear();
+
+            var firstPage = await EmployeesClient.GetEmployeesAsync(
+                page: 1,
+                pageSize: 100);
+
+            employees.AddRange(firstPage.Items);
+
+            for (var page = 2; page <= firstPage.TotalPages; page++)
+            {
+                var response = await EmployeesClient.GetEmployeesAsync(
+                    page: page,
+                    pageSize: 100);
+
+                employees.AddRange(response.Items);
+            }
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити дані. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private int GetEmployeesCount(long departmentId)
+    {
+        return employees.Count(employee =>
+            employee.DepartmentId == departmentId);
+    }
+
+    private void OpenCreateModal()
+    {
+        createRequest = new CreateDepartmentRequest();
+        isCreateModalOpen = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        isCreateModalOpen = false;
+    }
+
+    private async Task CreateDepartmentAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            await DepartmentsClient.CreateDepartmentAsync(createRequest);
+
+            isCreateModalOpen = false;
+            createRequest = new CreateDepartmentRequest();
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося створити відділ. Перевірте введені дані.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenEditModal(DepartmentResponse department)
+    {
+        editingDepartmentId = department.Id;
+
+        updateRequest = new UpdateDepartmentRequest
+        {
+            Name = department.Name,
+            Description = department.Description
+        };
+
+        isEditModalOpen = true;
+    }
+
+    private void CloseEditModal()
+    {
+        isEditModalOpen = false;
+    }
+
+    private async Task UpdateDepartmentAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            await DepartmentsClient.UpdateDepartmentAsync(
+                editingDepartmentId,
+                updateRequest);
+
+            isEditModalOpen = false;
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося оновити відділ. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private bool isDeleteModalOpen;
+    private DepartmentResponse? selectedDepartment;
+
+    private bool isTransferModalOpen;
+    private long targetDepartmentId;
+
+    private void OpenDeleteModal(DepartmentResponse department)
+    {
+        selectedDepartment = department;
+
+        if (GetEmployeesCount(department.Id) > 0)
+        {
+            targetDepartmentId = 0;
+            isTransferModalOpen = true;
+        }
+        else
+        {
+            isDeleteModalOpen = true;
+        }
+    }
+
+    private void CloseDeleteModal()
+    {
+        isDeleteModalOpen = false;
+        selectedDepartment = null;
+    }
+
+    private void CloseTransferModal()
+    {
+        isTransferModalOpen = false;
+        targetDepartmentId = 0;
+        selectedDepartment = null;
+    }
+
+    private async Task TransferUsersAsync()
+    {
+        if (selectedDepartment is null || targetDepartmentId <= 0)
+        {
+            errorMessage = "Виберіть цільовий відділ.";
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            var count = await DepartmentsClient.TransferUsersAsync(
+                selectedDepartment.Id,
+                new TransferUsersRequest
+                {
+                    TargetDepartmentId = targetDepartmentId
+                });
+
+            CloseTransferModal();
+
+            await LoadDataAsync();
+
+            errorMessage = null;
+            successMessage = $"Успішно переведено працівників: {count}.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося перевести працівників. Перевірте вибраний відділ.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task TransferAndDeleteAsync()
+    {
+        if (selectedDepartment is null || targetDepartmentId <= 0)
+        {
+            errorMessage = "Виберіть цільовий відділ.";
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            var count = await DepartmentsClient.TransferAndDeleteDepartmentAsync(
+                selectedDepartment.Id,
+                new TransferUsersRequest
+                {
+                    TargetDepartmentId = targetDepartmentId
+                });
+
+            CloseTransferModal();
+
+            await LoadDataAsync();
+
+            successMessage =
+                $"Відділ видалено. Переведено працівників: {count}.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося перевести працівників і видалити відділ. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteDepartmentAsync()
+    {
+        if (selectedDepartment is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            await DepartmentsClient.DeleteDepartmentAsync(
+                selectedDepartment.Id);
+
+            CloseDeleteModal();
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося видалити відділ. Переконайтеся, що у відділі немає працівників.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

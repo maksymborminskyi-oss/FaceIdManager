@@ -3,6 +3,7 @@ using FaceIdManager.Api.DTOs.AccessPermissions;
 using FaceIdManager.Api.Entities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
 
 namespace FaceIdManager.Api.Controllers;
 
@@ -17,7 +18,41 @@ public class AccessPermissionsController : ControllerBase
         _dbContext = dbContext;
     }
 
+    // GET: api/access-permissions/me
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<List<AccessPermissionResponse>>> GetMyPermissions()
+    {
+        var userIdClaim = User.FindFirst("user_id")?.Value;
+
+        if (!long.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var permissions = await _dbContext.AccessPermissions
+            .AsNoTracking()
+            .Where(p => p.UserId == userId)
+            .OrderBy(p => p.AccessPoint.Name)
+            .Select(p => new AccessPermissionResponse
+            {
+                Id = p.Id,
+                UserId = p.UserId,
+                UserFullName = p.User.LastName + " " + p.User.FirstName,
+                AccessPointId = p.AccessPointId,
+                AccessPointName = p.AccessPoint.Name,
+                ValidFrom = p.ValidFrom,
+                ValidUntil = p.ValidUntil,
+                IsActive = p.IsActive,
+                CreatedAt = p.CreatedAt
+            })
+            .ToListAsync();
+
+        return Ok(permissions);
+    }
+
     // GET: api/access-permissions
+    [Authorize(Policy = "AdminOnly")]
     [HttpGet]
     public async Task<ActionResult<List<AccessPermissionResponse>>> GetAll()
     {
@@ -47,6 +82,7 @@ public class AccessPermissionsController : ControllerBase
     }
 
     // GET: api/access-permissions/{id}
+    [Authorize(Policy = "AdminOnly")]
     [HttpGet("{id:long}")]
     public async Task<ActionResult<AccessPermissionResponse>> GetById(long id)
     {
@@ -81,6 +117,7 @@ public class AccessPermissionsController : ControllerBase
     }
 
     // POST: api/access-permissions
+    [Authorize(Policy = "AdminOnly")]
     [HttpPost]
     public async Task<ActionResult<AccessPermissionResponse>> Create(
         CreateAccessPermissionRequest request)
@@ -132,16 +169,38 @@ public class AccessPermissionsController : ControllerBase
             });
         }
 
-        var alreadyExists = await _dbContext.AccessPermissions
-            .AnyAsync(p =>
+        var existingPermission = await _dbContext.AccessPermissions
+            .FirstOrDefaultAsync(p =>
                 p.UserId == request.UserId &&
                 p.AccessPointId == request.AccessPointId);
 
-        if (alreadyExists)
+        if (existingPermission != null)
         {
-            return Conflict(new
+            if (existingPermission.IsActive)
             {
-                message = "Permission for this employee and access point already exists."
+                return Conflict(new
+                {
+                    message = "Active permission for this employee and access point already exists."
+                });
+            }
+
+            existingPermission.ValidFrom = request.ValidFrom.UtcDateTime;
+            existingPermission.ValidUntil = request.ValidUntil?.UtcDateTime;
+            existingPermission.IsActive = true;
+
+            await _dbContext.SaveChangesAsync();
+
+            return Ok(new AccessPermissionResponse
+            {
+                Id = existingPermission.Id,
+                UserId = user.Id,
+                UserFullName = user.LastName + " " + user.FirstName,
+                AccessPointId = accessPoint.Id,
+                AccessPointName = accessPoint.Name,
+                ValidFrom = existingPermission.ValidFrom,
+                ValidUntil = existingPermission.ValidUntil,
+                IsActive = true,
+                CreatedAt = existingPermission.CreatedAt
             });
         }
 
@@ -185,6 +244,7 @@ public class AccessPermissionsController : ControllerBase
     }
 
     // PUT: api/access-permissions/{id}
+    [Authorize(Policy = "AdminOnly")]
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(
         long id,
@@ -228,6 +288,7 @@ public class AccessPermissionsController : ControllerBase
     }
 
     // PATCH: api/access-permissions/{id}/revoke
+    [Authorize(Policy = "AdminOnly")]
     [HttpPatch("{id:long}/revoke")]
     public async Task<IActionResult> Revoke(long id)
     {

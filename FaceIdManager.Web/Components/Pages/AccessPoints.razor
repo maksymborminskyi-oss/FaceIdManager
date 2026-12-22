@@ -1,0 +1,1143 @@
+@page "/access-points"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+@using System.Text.Json
+@using Microsoft.JSInterop
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.AccessPoints
+@using FaceIdManager.Web.DTOs.Buildings
+
+@inject AccessPointsApiClient AccessPointsClient
+@inject BuildingsApiClient BuildingsClient
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Точки доступу | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Точки доступу</h1>
+            <p>Керування фізичними точками контролю доступу організації</p>
+        </div>
+
+        <button class="primary-button" @onclick="OpenCreateModal">
+            + Додати точку доступу
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+            <button class="alert-close" @onclick="() => errorMessage = null">×</button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="employees-alert">
+            @successMessage
+            <button class="alert-close" @onclick="() => successMessage = null">×</button>
+        </div>
+    }
+
+    @if (!isLoading && accessPoints.Count > 0)
+    {
+        <div class="stats-grid">
+
+            <div class="stat-card">
+                <div class="stat-card-header">
+                    <span class="stat-label">Усього точок</span>
+                    <span class="stat-icon blue">⌖</span>
+                </div>
+                <div class="stat-value">@accessPoints.Count</div>
+                <div class="stat-description">Зареєстровано в системі</div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-card-header">
+                    <span class="stat-label">Активні</span>
+                    <span class="stat-icon green">✓</span>
+                </div>
+                <div class="stat-value">@accessPoints.Count(x => x.IsActive)</div>
+                <div class="stat-description">Контроль доступу увімкнено</div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-card-header">
+                    <span class="stat-label">Неактивні</span>
+                    <span class="stat-icon orange">!</span>
+                </div>
+                <div class="stat-value">@accessPoints.Count(x => !x.IsActive)</div>
+                <div class="stat-description">Контроль доступу вимкнено</div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-card-header">
+                    <span class="stat-label">Прив’язані до моделі</span>
+                    <span class="stat-icon purple">◇</span>
+                </div>
+                <div class="stat-value">@accessPoints.Count(x => x.IsMappedToModel)</div>
+                <div class="stat-description">Мають прив’язку до вузлів GLB</div>
+            </div>
+
+        </div>
+    }
+
+    <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Пошук за назвою або кодом..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <select class="filter-select" @bind="selectedBuildingId">
+            <option value="">Усі будівлі</option>
+            @foreach (var building in buildings)
+            {
+                <option value="@building.Id">@building.Name</option>
+            }
+        </select>
+
+        <select class="filter-select" @bind="statusFilter">
+            <option value="all">Будь-який стан</option>
+            <option value="active">Активні</option>
+            <option value="inactive">Неактивні</option>
+        </select>
+
+        <select class="filter-select" @bind="mappingFilter">
+            <option value="all">Будь-яка прив’язка</option>
+            <option value="mapped">Прив’язані до GLB</option>
+            <option value="unmapped">Без прив’язки</option>
+        </select>
+
+        <button class="secondary-button"
+                @onclick="LoadDataAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+
+    </div>
+
+    <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                <p>Завантаження точок доступу...</p>
+            </div>
+        }
+        else if (!FilteredAccessPoints.Any())
+        {
+            <div class="employees-state">
+                <h3>Точки доступу не знайдено</h3>
+                <p>Змініть параметри пошуку або зареєструйте нову точку.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Код / Назва</th>
+                        <th>Будівля</th>
+                        <th>Поверх</th>
+                        <th>Координати</th>
+                        <th>3D-модель</th>
+                        <th>Стан</th>
+                        <th>Дії</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var point in FilteredAccessPoints)
+                    {
+                        <tr @key="point.Id">
+                            <td>
+                                <div class="employee-name">@point.Name</div>
+                                <small class="access-point-code">@point.Code</small>
+                            </td>
+
+                            <td>@(point.BuildingName ?? "Не вказано")</td>
+
+                            <td>@point.FloorNumber</td>
+
+                            <td>
+                                <span class="access-point-coordinates">
+                                    X: @point.PositionX.ToString("0.##")
+                                    <br />
+                                    Z: @point.PositionZ.ToString("0.##")
+                                    <br />
+                                    Y: @point.RotationY.ToString("0.##")°
+                                </span>
+                            </td>
+
+                            <td>
+                                @if (point.IsMappedToModel)
+                                {
+                                    <span class="status-badge status-active"
+                                          title="@point.ModelNodeName">
+                                        Прив’язана
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="status-badge status-neutral">
+                                        Не прив’язана
+                                    </span>
+                                }
+                            </td>
+
+                            <td>
+                                <span class="status-badge @(point.IsActive
+                                    ? "status-active"
+                                    : "status-inactive")">
+                                    @(point.IsActive ? "Активна" : "Неактивна")
+                                </span>
+                            </td>
+
+                            <td>
+                                <div class="employee-actions">
+                                    <button class="action-button"
+                                            @onclick="() => ViewBuilding(point)">
+                                        Переглянути
+                                    </button>
+
+                                    <button class="action-button edit-action"
+                                            @onclick="() => OpenEditModal(point)">
+                                        Змінити
+                                    </button>
+
+                                    <button class="action-button delete-action"
+                                            @onclick="() => OpenDeleteModal(point)">
+                                        Видалити
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+    <div class="employees-footer">
+        <div>
+            Усього точок: <strong>@accessPoints.Count</strong>
+            <span>
+                Відображено: <strong>@FilteredAccessPoints.Count()</strong>
+            </span>
+        </div>
+    </div>
+
+</div>
+
+@if (isModalOpen)
+{
+    <div class="modal-backdrop" @onclick="CloseModal">
+        <div class="employee-modal" @onclick:stopPropagation="true">
+
+            <div class="modal-header">
+                <div>
+                    <h2>@(isEditMode ? "Редагування точки" : "Нова точка доступу")</h2>
+                    <p>
+                        @(isEditMode
+                            ? "Зміна параметрів наявної точки"
+                            : "Реєстрація нової точки контролю доступу")
+                    </p>
+                </div>
+
+                <button class="modal-close" @onclick="CloseModal">×</button>
+            </div>
+
+            <EditForm Model="form" OnValidSubmit="SaveAccessPointAsync">
+                <DataAnnotationsValidator />
+
+                <div class="form-grid">
+
+                    @if (!isEditMode)
+                    {
+                        <div class="form-group full-width">
+                            <label>Будівля</label>
+                            <InputSelect class="filter-select"
+                                         @bind-Value="form.BuildingId">
+                                <option value="0">Виберіть будівлю</option>
+                                @foreach (var building in buildings)
+                                {
+                                    <option value="@building.Id">@building.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="form-group full-width">
+                            <label>Код точки</label>
+                            <InputText @bind-Value="form.Code"
+                                       placeholder="Например: MAIN_ENTRANCE" />
+                            <small>Латинські літери, цифри, дефіси та символи підкреслення.</small>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="form-group">
+                            <label>Будівля</label>
+                            <input value="@form.BuildingName" disabled />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Код точки</label>
+                            <input value="@form.Code" disabled />
+                        </div>
+                    }
+
+                    <div class="form-group">
+                        <label>Назва</label>
+                        <InputText @bind-Value="form.Name"
+                                   placeholder="Назва точки" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Розташування</label>
+                        <InputText @bind-Value="form.Location"
+                                   placeholder="Наприклад: головна будівля, поверх 1" />
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Описание</label>
+                        <InputTextArea @bind-Value="form.Description"
+                                       placeholder="Додаткова інформація..." />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Поверх</label>
+                        <InputNumber @bind-Value="form.FloorNumber" />
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Положення на 3D-моделі</label>
+
+                        <div class="position-picker-summary">
+                            <div>
+                                <strong>Об’єкт моделі:</strong>
+                                <span>
+                                    @(string.IsNullOrWhiteSpace(form.ModelNodeName)
+                                        ? "Не прив’язаний"
+                                        : form.ModelNodeName)
+                                </span>
+                                <br />
+                                <span>
+                                    X: @form.PositionX.ToString("0.##")
+                                    &nbsp;|&nbsp;
+                                    Z: @form.PositionZ.ToString("0.##")
+                                </span>
+                            </div>
+
+                            <div class="action-buttons">
+                                <button type="button"
+                                        class="secondary-button"
+                                        @onclick="OpenPositionPickerAsync">
+                                    Вибрати об’єкт
+                                </button>
+
+                                @if (!string.IsNullOrWhiteSpace(form.ModelNodeName))
+                                {
+                                    <button type="button"
+                                            class="secondary-button"
+                                            @onclick="ClearModelBinding">
+                                        Зняти прив’язку
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Поворот Y (градуси)</label>
+                        <InputNumber @bind-Value="form.RotationY" />
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label class="checkbox-label">
+                            <InputCheckbox @bind-Value="form.IsActive" />
+                            Точка активна
+                        </label>
+                    </div>
+
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(modalError))
+                {
+                    <div class="employees-alert error-alert">
+                        @modalError
+                    </div>
+                }
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseModal">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Збереження..." : "Зберегти")
+                    </button>
+                </div>
+
+            </EditForm>
+        </div>
+    </div>
+}
+
+@if (isPositionPickerOpen)
+{
+    <div class="modal-backdrop" @onclick="ClosePositionPicker">
+        <div class="employee-modal position-picker-modal"
+             @onclick:stopPropagation="true">
+
+            <div class="modal-header">
+                <div>
+                    <h2>Вибір положення точки</h2>
+                    <p>Натисніть на потрібне місце будівлі на вигляді зверху.</p>
+                </div>
+
+                <button class="modal-close"
+                        @onclick="ClosePositionPicker">×</button>
+            </div>
+
+            <div class="position-picker-notifications">
+                @if (!string.IsNullOrWhiteSpace(positionPickerError))
+                {
+                    <div class="position-picker-notification error">
+                        @positionPickerError
+                    </div>
+                }
+                else if (!string.IsNullOrWhiteSpace(positionPickerSuccess))
+                {
+                    <div class="position-picker-notification success">
+                        @positionPickerSuccess
+                    </div>
+                }
+                else
+                {
+                    <div class="position-picker-notification info">
+                        Виберіть двері або турнікет на 3D-моделі.
+                    </div>
+                }
+            </div>
+
+            <div class="position-picker-container" @ref="positionPickerContainer">
+                @if (isPositionPickerInitializing)
+                {
+                    <div class="employees-state">
+                        Завантаження 3D-моделі...
+                    </div>
+                }
+            </div>
+
+            <div class="position-picker-coordinates">
+                <span>X: @form.PositionX.ToString("0.##")</span>
+                <span>Z: @form.PositionZ.ToString("0.##")</span>
+            </div>
+
+            <div class="modal-footer">
+                <button class="secondary-button"
+                        @onclick="ClosePositionPicker">
+                    Скасувати
+                </button>
+
+                <button class="primary-button"
+                        @onclick="ConfirmPositionPicker"
+                        disabled="@(!isPositionPickerReady || !string.IsNullOrWhiteSpace(positionPickerError))">
+                    Підтвердити прив’язку
+                </button>
+            </div>
+
+        </div>
+    </div>
+}
+
+@if (isDeleteModalOpen && selectedPoint is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseDeleteModal">
+        <div class="employee-modal confirm-modal"
+             @onclick:stopPropagation="true">
+
+            <div class="modal-header">
+                <div>
+                    <h2>Видалення точки доступу</h2>
+                    <p>Цю дію неможливо скасувати.</p>
+                </div>
+
+                <button class="modal-close" @onclick="CloseDeleteModal">×</button>
+            </div>
+
+            <p>
+                Ви справді бажаєте видалити точку
+                <strong>@selectedPoint.Name</strong>
+                (@selectedPoint.Code)?
+            </p>
+
+            <p>
+                Якщо точка пов’язана із журналами доступу або дозволами,
+                її видалення буде заборонено.
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(deleteError))
+            {
+                <div class="employees-alert error-alert">
+                    @deleteError
+                </div>
+            }
+
+            @if (canDeactivateSelectedPoint)
+            {
+                <div class="modal-footer">
+                    <button class="secondary-button"
+                            @onclick="DeactivateAccessPointAsync"
+                            disabled="@isDeactivating">
+                        @(isDeactivating ? "Деактивація..." : "Деактивувати точку")
+                    </button>
+                </div>
+            }
+
+            <div class="modal-footer">
+                <button class="secondary-button"
+                        @onclick="CloseDeleteModal">
+                    Скасувати
+                </button>
+
+                <button class="danger-button"
+                        @onclick="DeleteAccessPointAsync"
+                        disabled="@isDeleting">
+                    @(isDeleting ? "Видалення..." : "Видалити")
+                </button>
+            </div>
+
+        </div>
+    </div>
+}
+
+@code {
+
+    private List<AccessPointResponse> accessPoints = [];
+    private List<BuildingResponse> buildings = [];
+
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool isDeleting;
+
+    private bool isModalOpen;
+    private bool isEditMode;
+    private bool isDeleteModalOpen;
+
+    private string? errorMessage;
+    private string? successMessage;
+    private string? modalError;
+    private string? deleteError;
+
+    private bool canDeactivateSelectedPoint;
+    private bool isDeactivating;
+
+    private string searchText = string.Empty;
+    private string selectedBuildingId = string.Empty;
+    private string statusFilter = "all";
+    private string mappingFilter = "all";
+
+    private AccessPointFormModel form = new();
+    private AccessPointResponse? selectedPoint;
+
+    private bool isPositionPickerOpen;
+    private bool isPositionPickerInitializing;
+    private bool isPositionPickerInitialized;
+    private bool isPositionPickerReady;
+    private bool isDisposed;
+
+    private ElementReference positionPickerContainer;
+    private IJSObjectReference? positionPickerModule;
+    private DotNetObjectReference<AccessPoints>? positionPickerDotNetReference;
+    private string? positionPickerError;
+    private string? positionPickerSuccess;
+
+    private IEnumerable<AccessPointResponse> FilteredAccessPoints
+    {
+        get
+        {
+            IEnumerable<AccessPointResponse> result = accessPoints;
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var search = searchText.Trim();
+
+                result = result.Where(point =>
+                    point.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || (point.Code?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || point.Location.Contains(search, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (long.TryParse(selectedBuildingId, out var buildingId))
+            {
+                result = result.Where(point => point.BuildingId == buildingId);
+            }
+
+            if (statusFilter == "active")
+                result = result.Where(point => point.IsActive);
+            else if (statusFilter == "inactive")
+                result = result.Where(point => !point.IsActive);
+
+            if (mappingFilter == "mapped")
+                result = result.Where(point => point.IsMappedToModel);
+            else if (mappingFilter == "unmapped")
+                result = result.Where(point => !point.IsMappedToModel);
+
+            return result;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var pointsTask = AccessPointsClient.GetAccessPointsAsync();
+            var buildingsTask = BuildingsClient.GetBuildingsAsync();
+
+            await Task.WhenAll(pointsTask, buildingsTask);
+
+            accessPoints = await pointsTask;
+            buildings = await buildingsTask;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити дані. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!isPositionPickerOpen
+            || isPositionPickerInitialized
+            || isPositionPickerInitializing
+            || isDisposed)
+        {
+            return;
+        }
+
+        isPositionPickerInitializing = true;
+        positionPickerError = null;
+
+        try
+        {
+            positionPickerModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./js/buildings/position-picker.js");
+
+            positionPickerDotNetReference ??=
+                DotNetObjectReference.Create(this);
+
+            var modelUrl = BuildingsClient.GetActiveModelUrl(form.BuildingId);
+
+            await positionPickerModule.InvokeVoidAsync(
+                "initialize",
+                positionPickerContainer,
+                modelUrl,
+                (double)form.PositionX,
+                (double)form.PositionZ,
+                positionPickerDotNetReference);
+        }
+        catch (Exception)
+        {
+            positionPickerError =
+                "Не вдалося завантажити 3D-модель будівлі. Перевірте, чи доступна модель.";
+
+            isPositionPickerReady = false;
+        }
+        finally
+        {
+            isPositionPickerInitializing = false;
+            isPositionPickerInitialized = true;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnModelObjectHover(
+        string? nodeName,
+        string? nodeCode)
+    {
+        // Уже выбранный объект не должен сбрасываться
+        // при перемещении курсора к кнопке подтверждения.
+        if (isPositionPickerReady)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (string.IsNullOrWhiteSpace(nodeName) ||
+            string.IsNullOrWhiteSpace(nodeCode))
+        {
+            positionPickerError =
+                "Вказівник поза зоною доступу. Наведіть його на двері або турнікет.";
+
+            positionPickerSuccess = null;
+        }
+        else if (!string.Equals(
+                    form.Code?.Trim(),
+                    nodeCode.Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+        {
+            positionPickerError =
+                $"Код об’єкта ({nodeCode}) не збігається з кодом точки ({form.Code}).";
+
+            positionPickerSuccess = null;
+        }
+        else
+        {
+            positionPickerError = null;
+            positionPickerSuccess = null;
+        }
+
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnModelObjectSelected(
+        string? nodeName,
+        string? nodeCode,
+        double x,
+        double z)
+    {
+        if (string.IsNullOrWhiteSpace(nodeName) ||
+            string.IsNullOrWhiteSpace(nodeCode))
+        {
+            positionPickerError =
+                "Вибраний об’єкт не є точкою доступу. " +
+                "Виберіть об’єкт із метаданими access_point.";
+
+            positionPickerSuccess = null;
+            isPositionPickerReady = false;
+
+            return InvokeAsync(StateHasChanged);
+        }
+
+        if (!string.Equals(
+                form.Code?.Trim(),
+                nodeCode.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            positionPickerError =
+                $"Код вибраного об’єкта ({nodeCode}) не збігається " +
+                $"с кодом точки ({form.Code}).";
+
+            positionPickerSuccess = null;
+            isPositionPickerReady = false;
+
+            return InvokeAsync(StateHasChanged);
+        }
+
+        form.ModelNodeName = nodeName;
+        form.PositionX = (float)x;
+        form.PositionZ = (float)z;
+
+        positionPickerError = null;
+        positionPickerSuccess = "Усе правильно! Об’єкт вибрано коректно.";
+        isPositionPickerReady = true;
+
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private void ClearModelBinding()
+    {
+        form.ModelNodeName = null;
+    }
+
+    private void OpenPositionPickerAsync()
+    {
+        var building = buildings.FirstOrDefault(
+            item => item.Id == form.BuildingId);
+
+        if (building is null || !building.HasActiveModel)
+        {
+            positionPickerError =
+                "У вибраної будівлі немає активної 3D-моделі.";
+            return;
+        }
+
+        positionPickerError = null;
+        isPositionPickerReady = false;
+        isPositionPickerInitialized = false;
+        isPositionPickerOpen = true;
+    }
+
+    private async Task ClosePositionPicker()
+    {
+        await DisposePositionPickerInstanceAsync();
+
+        isPositionPickerOpen = false;
+        isPositionPickerInitialized = false;
+        isPositionPickerReady = false;
+        positionPickerError = null;
+    }
+
+    private async Task ConfirmPositionPicker()
+    {
+        if (!isPositionPickerReady)
+            return;
+
+        await ClosePositionPicker();
+    }
+
+    private async Task DisposePositionPickerInstanceAsync()
+    {
+        if (positionPickerModule is null)
+            return;
+
+        try
+        {
+            await positionPickerModule.InvokeVoidAsync(
+                "dispose",
+                positionPickerContainer);
+        }
+        catch (JSDisconnectedException)
+        {
+            // Браузерное соединение уже закрыто.
+        }
+    }
+
+    private void ViewBuilding(AccessPointResponse point)
+    {
+        if (point.BuildingId is not > 0)
+        {
+            errorMessage = "Для цієї точки не вказано будівлю.";
+            return;
+        }
+
+        Navigation.NavigateTo($"/buildings/{point.BuildingId}");
+    }
+
+    private void OpenCreateModal()
+    {
+        form = new AccessPointFormModel
+        {
+            IsActive = true,
+            FloorNumber = 1,
+            BuildingId = buildings.FirstOrDefault()?.Id ?? 0
+        };
+
+        isEditMode = false;
+        modalError = null;
+        isModalOpen = true;
+    }
+
+    private void OpenEditModal(AccessPointResponse point)
+    {
+        selectedPoint = point;
+
+        form = new AccessPointFormModel
+        {
+            BuildingId = point.BuildingId ?? 0,
+            BuildingName = point.BuildingName ?? string.Empty,
+            Code = point.Code ?? string.Empty,
+            Name = point.Name,
+            Location = point.Location,
+            Description = point.Description,
+            IsActive = point.IsActive,
+            FloorNumber = point.FloorNumber,
+            PositionX = point.PositionX,
+            PositionZ = point.PositionZ,
+            RotationY = point.RotationY,
+            ModelNodeName = point.ModelNodeName
+        };
+
+        isEditMode = true;
+        modalError = null;
+        isModalOpen = true;
+    }
+
+    private void CloseModal()
+    {
+        if (isSaving)
+            return;
+
+        isModalOpen = false;
+        modalError = null;
+    }
+
+    private async Task SaveAccessPointAsync()
+    {
+        if (isSaving)
+            return;
+
+        modalError = null;
+
+        if (string.IsNullOrWhiteSpace(form.Name)
+            || string.IsNullOrWhiteSpace(form.Location))
+        {
+            modalError = "Заповніть назву та розташування точки.";
+            return;
+        }
+
+        if (form.FloorNumber < 1 || form.FloorNumber > 100)
+        {
+            modalError = "Номер поверху має бути від 1 до 100.";
+            return;
+        }
+
+        if (form.PositionX < -100 || form.PositionX > 100
+            || form.PositionZ < -100 || form.PositionZ > 100)
+        {
+            modalError = "Координати должны находиться в диапазоне от -100 до 100.";
+            return;
+        }
+
+        if (form.RotationY < 0 || form.RotationY > 360)
+        {
+            modalError = "Кут повороту має бути в діапазоні від 0 до 360 градусів.";
+            return;
+        }
+
+        if (!isEditMode)
+        {
+            if (form.BuildingId <= 0)
+            {
+                modalError = "Виберіть будівлю.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(form.Code))
+            {
+                modalError = "Укажіть код точки.";
+                return;
+            }
+        }
+
+        isSaving = true;
+
+        try
+        {
+            if (isEditMode && selectedPoint is not null)
+            {
+                var request = new UpdateAccessPointRequest
+                {
+                    Name = form.Name.Trim(),
+                    Location = form.Location.Trim(),
+                    Description = form.Description,
+                    IsActive = form.IsActive,
+                    FloorNumber = form.FloorNumber,
+                    PositionX = form.PositionX,
+                    PositionZ = form.PositionZ,
+                    RotationY = form.RotationY,
+                    ModelNodeName = form.ModelNodeName
+                };
+
+                await AccessPointsClient.UpdateAccessPointAsync(
+                    selectedPoint.Id,
+                    request);
+
+                successMessage = "Точку доступу успішно оновлено.";
+            }
+            else
+            {
+                var request = new CreateAccessPointRequest
+                {
+                    BuildingId = form.BuildingId,
+                    Code = form.Code.Trim().ToUpperInvariant(),
+                    Name = form.Name.Trim(),
+                    Location = form.Location.Trim(),
+                    Description = form.Description,
+                    IsActive = form.IsActive,
+                    FloorNumber = form.FloorNumber,
+                    PositionX = form.PositionX,
+                    PositionZ = form.PositionZ,
+                    RotationY = form.RotationY,
+                    ModelNodeName = form.ModelNodeName
+                };
+
+                await AccessPointsClient.CreateAccessPointAsync(request);
+
+                successMessage = "Точку доступу успішно створено.";
+            }
+
+            isModalOpen = false;
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            modalError = "Не вдалося зберегти точку доступу. Перевірте введені дані.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenDeleteModal(AccessPointResponse point)
+    {
+        selectedPoint = point;
+        deleteError = null;
+        isDeleteModalOpen = true;
+    }
+
+    private void CloseDeleteModal()
+    {
+        if (isDeleting)
+            return;
+
+        isDeleteModalOpen = false;
+        selectedPoint = null;
+        deleteError = null;
+    }
+
+    private async Task DeleteAccessPointAsync()
+    {
+        if (selectedPoint is null || isDeleting)
+            return;
+
+        isDeleting = true;
+        deleteError = null;
+        canDeactivateSelectedPoint = false;
+
+        try
+        {
+            await AccessPointsClient.DeleteAccessPointAsync(selectedPoint.Id);
+
+            isDeleteModalOpen = false;
+            selectedPoint = null;
+
+            successMessage = "Точку доступу успішно видалено.";
+
+            await LoadDataAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            if (exception.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                canDeactivateSelectedPoint = true;
+
+                deleteError =
+                    "Неможливо видалити точку, оскільки з нею пов’язані записи в журналі доступу. Щоб зберегти історію подій, деактивуйте точку доступу.";
+            }
+            else if (exception.StatusCode.HasValue)
+            {
+                deleteError = "Не вдалося виконати операцію. Перевірте дані та спробуйте ще раз.";
+            }
+            else
+            {
+                deleteError =
+                    "Не вдалося зв’язатися із сервером. Спробуйте пізніше.";
+            }
+        }
+        catch (Exception)
+        {
+            deleteError =
+                "Не вдалося видалити точку доступу. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
+    }
+
+    private async Task DeactivateAccessPointAsync()
+    {
+        if (selectedPoint is null || isDeactivating)
+            return;
+
+        isDeactivating = true;
+        deleteError = null;
+
+        try
+        {
+            var point = selectedPoint;
+
+            var request = new UpdateAccessPointRequest
+            {
+                Name = point.Name,
+                Location = point.Location,
+                Description = point.Description,
+                IsActive = false,
+                FloorNumber = point.FloorNumber,
+                PositionX = point.PositionX,
+                PositionZ = point.PositionZ,
+                RotationY = point.RotationY,
+                ModelNodeName = point.ModelNodeName
+            };
+
+            await AccessPointsClient.UpdateAccessPointAsync(
+                point.Id,
+                request);
+
+            isDeleteModalOpen = false;
+            selectedPoint = null;
+            canDeactivateSelectedPoint = false;
+
+            successMessage = "Точку доступу успішно деактивовано.";
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            deleteError = "Не вдалося деактивувати точку. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isDeactivating = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        isDisposed = true;
+
+        await DisposePositionPickerInstanceAsync();
+
+        if (positionPickerModule is not null)
+        {
+            try
+            {
+                await positionPickerModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Браузерное соединение уже закрыто.
+            }
+        }
+
+        positionPickerDotNetReference?.Dispose();
+    }
+
+    private sealed class AccessPointFormModel
+    {
+        public long BuildingId { get; set; }
+        public string BuildingName { get; set; } = string.Empty;
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Location { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public bool IsActive { get; set; } = true;
+        public int FloorNumber { get; set; } = 1;
+        public float PositionX { get; set; }
+        public float PositionZ { get; set; }
+        public float RotationY { get; set; }
+        public string? ModelNodeName { get; set; }
+    }
+}

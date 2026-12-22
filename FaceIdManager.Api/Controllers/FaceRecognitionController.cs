@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.Entities;
 using FaceIdManager.Api.DTOs.FaceRecognition;
@@ -43,6 +44,7 @@ public class FaceRecognitionController : ControllerBase
 
     [HttpPost("identify")]
     [Consumes("multipart/form-data")]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<ActionResult<IdentifyFaceResponse>> Identify(
         [FromForm] IdentifyFaceRequest request,
         CancellationToken cancellationToken)

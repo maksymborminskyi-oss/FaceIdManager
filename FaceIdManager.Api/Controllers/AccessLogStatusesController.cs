@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.AccessLogStatuses;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ public class AccessLogStatusesController : ControllerBase
 
     // GET: api/access-log-statuses
     [HttpGet]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<ActionResult<List<AccessLogStatusResponse>>> GetAccessLogStatuses()
     {
         var statuses = await _dbContext.AccessLogStatuses
@@ -35,6 +37,7 @@ public class AccessLogStatusesController : ControllerBase
 
     // GET: api/access-log-statuses/{id}
     [HttpGet("{id:int}")]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<ActionResult<AccessLogStatusResponse>> GetAccessLogStatusById(short id)
     {
         var status = await _dbContext.AccessLogStatuses

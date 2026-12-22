@@ -1,100 +1,212 @@
-﻿@page "/"
+@page "/"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode InteractiveServer
 @using FaceIdManager.Web.DTOs.Dashboard
+@using FaceIdManager.Web.DTOs.AccessControl
 @using FaceIdManager.Web.Services
 @inject DashboardApiClient DashboardClient
+@inject AccessControlApiClient AccessControlClient
 
-<PageTitle>Панель управления | FaceIdManager</PageTitle>
+<PageTitle>Панель керування | FaceIdManager</PageTitle>
 
 <div class="dashboard">
 
-    <div class="page-heading">
+    <header class="page-heading">
         <div>
-            <h1>Панель управления</h1>
-            <p>Обзор системы биометрического контроля доступа</p>
+            <h1>Панель керування</h1>
+            <p>Стан системи біометричної ідентифікації та керування доступом</p>
         </div>
 
         <button class="refresh-button"
                 @onclick="LoadDashboardAsync"
                 disabled="@_isLoading">
-            ↻ Обновить
+            <span aria-hidden="true">↻</span>
+            Оновити
         </button>
-    </div>
+    </header>
 
-    @if (_isLoading && _dashboard == null)
+    <section class="dashboard-panel quick-actions-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Швидкі дії</h2>
+                <p>Перехід до основних розділів системи</p>
+            </div>
+        </div>
+
+        <div class="quick-actions-grid">
+            <a href="/employees" class="quick-action-card">
+                <span class="quick-action-icon blue" aria-hidden="true">♙</span>
+                <span>
+                    <strong>Працівники</strong>
+                    <small>Керування працівниками</small>
+                </span>
+                <span class="quick-action-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a href="/access-points" class="quick-action-card">
+                <span class="quick-action-icon green" aria-hidden="true">⌑</span>
+                <span>
+                    <strong>Точки доступу</strong>
+                    <small>Налаштування точок доступу</small>
+                </span>
+                <span class="quick-action-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a href="/buildings" class="quick-action-card">
+                <span class="quick-action-icon purple" aria-hidden="true">▦</span>
+                <span>
+                    <strong>Будівлі</strong>
+                    <small>Будівлі та 3D-моделі</small>
+                </span>
+                <span class="quick-action-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a href="/access-logs" class="quick-action-card">
+                <span class="quick-action-icon orange" aria-hidden="true">≡</span>
+                <span>
+                    <strong>Журнал доступу</strong>
+                    <small>Історія подій системи</small>
+                </span>
+                <span class="quick-action-arrow" aria-hidden="true">→</span>
+            </a>
+        </div>
+    </section>
+
+    @if (_isLoading && _dashboard is null)
     {
         <div class="dashboard-state">
             <div class="loader"></div>
-            <span>Загрузка данных...</span>
+            <span>Завантаження даних системи...</span>
         </div>
     }
-    else if (!string.IsNullOrEmpty(_errorMessage))
+    else if (!string.IsNullOrWhiteSpace(_errorMessage))
     {
         <div class="error-card">
-            <strong>Не удалось загрузить данные</strong>
+            <strong>Не вдалося завантажити дані</strong>
             <p>@_errorMessage</p>
             <button class="retry-button" @onclick="LoadDashboardAsync">
-                Повторить
+                Повторити
             </button>
         </div>
     }
-    else if (_dashboard != null)
+    else if (_dashboard is not null)
     {
-        <section class="stats-grid">
+        <section class="access-overview">
+            <div class="section-heading">
+                <div>
+                    <h2>Точки доступу</h2>
+                    <p>Стан віртуальних контролерів дверей</p>
+                </div>
 
-            <div class="stat-card">
+                @if (!_doorsLoading && _doorsErrorMessage is null)
+                {
+                    <span class="section-counter">
+                        @_doors.Count точок
+                    </span>
+                }
+            </div>
+
+            @if (_doorsLoading)
+            {
+                <div class="access-points-state">
+                    <div class="loader"></div>
+                    <span>Отримання стану контролерів...</span>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(_doorsErrorMessage))
+            {
+                <div class="access-points-error">
+                    <strong>Стан контролерів недоступний</strong>
+                    <span>@_doorsErrorMessage</span>
+                </div>
+            }
+            else if (_doors.Count == 0)
+            {
+                <div class="access-points-empty">
+                    <strong>Точки доступу не зарегистрированы</strong>
+                    <span>Додані точки доступу з’являться в цьому розділі.</span>
+                </div>
+            }
+            else
+            {
+                <div class="access-point-grid">
+                    @foreach (var door in _doors)
+                    {
+                        <article class="access-point-item">
+                            <div class="access-point-top">
+                                <span class="access-point-indicator @GetDoorIndicatorClass(door)"
+                                      aria-hidden="true"></span>
+
+                                <span class="@GetDoorStatusClass(door)">
+                                    @GetDoorStatusLabel(door)
+                                </span>
+                            </div>
+
+                            <h3>@door.Name</h3>
+
+                            <div class="access-point-details">
+                                <span>@door.Location</span>
+                                <span>Поверх: @door.FloorNumber</span>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="stats-grid">
+            <article class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Всего сотрудников</span>
-                    <span class="stat-icon blue">♙</span>
+                    <span class="stat-label">Працівники</span>
+                    <span class="stat-icon blue" aria-hidden="true">♙</span>
                 </div>
                 <div class="stat-value">@_dashboard.TotalUsers</div>
                 <div class="stat-description">
-                    Активных: @_dashboard.ActiveUsers
+                    Активних: @_dashboard.ActiveUsers
                 </div>
-            </div>
+            </article>
 
-            <div class="stat-card">
+            <article class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Биометрические профили</span>
-                    <span class="stat-icon purple">◎</span>
+                    <span class="stat-label">Біометричні профілі</span>
+                    <span class="stat-icon purple" aria-hidden="true">◎</span>
                 </div>
                 <div class="stat-value">@_dashboard.TotalFaces</div>
                 <div class="stat-description">
-                    Зарегистрированных лиц
+                    Зареєстрованих облич
                 </div>
-            </div>
+            </article>
 
-            <div class="stat-card">
+            <article class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Точки доступа</span>
-                    <span class="stat-icon green">⌑</span>
+                    <span class="stat-label">Активні точки доступу</span>
+                    <span class="stat-icon green" aria-hidden="true">⌑</span>
                 </div>
                 <div class="stat-value">@_dashboard.ActiveAccessPoints</div>
                 <div class="stat-description">
-                    Активных точек доступа
+                    Доступні в конфігурації системи
                 </div>
-            </div>
+            </article>
 
-            <div class="stat-card">
+            <article class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Попытки сегодня</span>
-                    <span class="stat-icon orange">≡</span>
+                    <span class="stat-label">Спроби сьогодні</span>
+                    <span class="stat-icon orange" aria-hidden="true">≡</span>
                 </div>
                 <div class="stat-value">@_dashboard.TodayAccessAttempts</div>
                 <div class="stat-description">
-                    Всего операций за сегодня
+                    Усього зареєстровано операцій
                 </div>
-            </div>
-
+            </article>
         </section>
 
         <section class="dashboard-grid">
 
-            <div class="dashboard-panel activity-panel">
+            <article class="dashboard-panel activity-panel">
                 <div class="panel-heading">
                     <div>
-                        <h2>Активность за сегодня</h2>
-                        <p>Статистика попыток доступа</p>
+                        <h2>Активність за сьогодні</h2>
+                        <p>Результати спроб доступу</p>
                     </div>
                 </div>
 
@@ -102,7 +214,7 @@
                     <div class="activity-item">
                         <span class="activity-dot success-dot"></span>
                         <div>
-                            <span class="activity-label">Успешные попытки</span>
+                            <span class="activity-label">Успішні спроби</span>
                             <strong>@_dashboard.TodaySuccessfulAttempts</strong>
                         </div>
                     </div>
@@ -110,88 +222,136 @@
                     <div class="activity-item">
                         <span class="activity-dot danger-dot"></span>
                         <div>
-                            <span class="activity-label">Неудачные попытки</span>
-                            <strong>@_dashboard.TodayFailedAttempts</strong>
+                            <span class="activity-label">Відмовлено в доступі</span>
+                            <strong>@_dashboard.TodayAccessDeniedAttempts</strong>
+                        </div>
+                    </div>
+
+                    <div class="activity-item">
+                        <span class="activity-dot warning-dot"></span>
+                        <div>
+                            <span class="activity-label">Обличчя не знайдено</span>
+                            <strong>@_dashboard.TodayNotFoundAttempts</strong>
+                        </div>
+                    </div>
+
+                    <div class="activity-item">
+                        <span class="activity-dot neutral-dot"></span>
+                        <div>
+                            <span class="activity-label">Технічні помилки</span>
+                            <strong>@_dashboard.TodayTechnicalErrors</strong>
                         </div>
                     </div>
                 </div>
 
                 @{
                     var total = _dashboard.TodayAccessAttempts;
+
                     var successPercent = total == 0
                         ? 0
                         : (double)_dashboard.TodaySuccessfulAttempts / total * 100;
+
                     var failedPercent = total == 0
                         ? 0
                         : (double)_dashboard.TodayFailedAttempts / total * 100;
+
+                    var deniedPercent = total == 0
+                        ? 0
+                        : (double)_dashboard.TodayAccessDeniedAttempts / total * 100;
+
+                    var notFoundPercent = total == 0
+                        ? 0
+                        : (double)_dashboard.TodayNotFoundAttempts / total * 100;
+
+                    var technicalErrorsPercent = total == 0
+                        ? 0
+                        : (double)_dashboard.TodayTechnicalErrors / total * 100;
                 }
 
-                <div class="activity-progress">
+                <div class="activity-progress"
+                    role="img"
+                    aria-label="Успішно: @successPercent.ToString("F1")%. Відмовлено: @deniedPercent.ToString("F1")%. Обличчя не знайдено: @notFoundPercent.ToString("F1")%. Технічні помилки: @technicalErrorsPercent.ToString("F1")%.">
+
                     <div class="progress-success"
-                         style="width: @(successPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%">
+                        style="width: @(successPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%">
                     </div>
+
                     <div class="progress-failed"
-                         style="width: @(failedPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%">
+                        style="width: @(deniedPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%">
+                    </div>
+
+                    <div class="progress-warning"
+                        style="width: @(notFoundPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%">
+                    </div>
+
+                    <div class="progress-neutral"
+                        style="width: @(technicalErrorsPercent.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%">
                     </div>
                 </div>
 
                 <div class="progress-legend">
-                    <span>Успешно: @successPercent.ToString("F1")%</span>
-                    <span>Отказано: @failedPercent.ToString("F1")%</span>
+                    <span>Успішно: @successPercent.ToString("F1")%</span>
+                    <span>Відмовлено: @deniedPercent.ToString("F1")%</span>
+                    <span>Не знайдено: @notFoundPercent.ToString("F1")%</span>
+                    <span>Технічні помилки: @technicalErrorsPercent.ToString("F1")%</span>
                 </div>
-            </div>
 
-            <div class="dashboard-panel system-panel">
+            </article>
+
+            <article class="dashboard-panel system-panel">
                 <div class="panel-heading">
                     <div>
-                        <h2>Состояние системы</h2>
-                        <p>Основные показатели</p>
+                        <h2>Склад системи</h2>
+                        <p>Зареєстровані ресурси</p>
                     </div>
-                    <span class="system-badge online">
-                        <span></span> API подключён
-                    </span>
                 </div>
 
                 <div class="system-info">
                     <div class="system-info-row">
-                        <span>API</span>
-                        <strong class="text-success">Доступен</strong>
-                    </div>
-                    <div class="system-info-row">
-                        <span>Сотрудники</span>
+                        <span>Усього працівників</span>
                         <strong>@_dashboard.TotalUsers</strong>
                     </div>
+
                     <div class="system-info-row">
-                        <span>Биометрические профили</span>
+                        <span>Активні працівники</span>
+                        <strong>@_dashboard.ActiveUsers</strong>
+                    </div>
+
+                    <div class="system-info-row">
+                        <span>Біометричні профілі</span>
                         <strong>@_dashboard.TotalFaces</strong>
                     </div>
+
                     <div class="system-info-row">
-                        <span>Точки доступа</span>
+                        <span>Активні точки доступу</span>
                         <strong>@_dashboard.ActiveAccessPoints</strong>
                     </div>
                 </div>
-            </div>
+            </article>
 
         </section>
 
         <section class="dashboard-panel logs-panel">
             <div class="panel-heading">
                 <div>
-                    <h2>Последние операции</h2>
-                    <p>Последние 10 событий системы контроля доступа</p>
+                    <h2>Останні операції</h2>
+                    <p>Журнал подій системи контролю доступу</p>
                 </div>
 
                 <span class="logs-count">
-                    @_dashboard.RecentLogs.Count операций
+                    @_dashboard.RecentLogs.Count подій
                 </span>
             </div>
 
             @if (_dashboard.RecentLogs.Count == 0)
             {
                 <div class="empty-state">
-                    <span class="empty-icon">≡</span>
-                    <strong>Операций пока нет</strong>
-                    <p>Когда система начнёт регистрировать попытки доступа, они появятся здесь.</p>
+                    <span class="empty-icon" aria-hidden="true">≡</span>
+                    <strong>Операцій поки немає</strong>
+                    <p>
+                        Коли система почне реєструвати спроби доступу,
+                        події з’являться тут.
+                    </p>
                 </div>
             }
             else
@@ -200,13 +360,14 @@
                     <table class="logs-table">
                         <thead>
                             <tr>
-                                <th>СОТРУДНИК</th>
-                                <th>ТОЧКА ДОСТУПА</th>
+                                <th>ПРАЦІВНИК</th>
+                                <th>ТОЧКА ДОСТУПУ</th>
                                 <th>РЕЗУЛЬТАТ</th>
-                                <th>СХОДСТВО</th>
-                                <th>ВРЕМЯ</th>
+                                <th>СХОЖІСТЬ</th>
+                                <th>ЧАС</th>
                             </tr>
                         </thead>
+
                         <tbody>
                             @foreach (var log in _dashboard.RecentLogs)
                             {
@@ -218,21 +379,30 @@
                                                     ? "?"
                                                     : log.UserFullName[..1].ToUpper())
                                             </div>
-                                            <span>@(log.UserFullName ?? "Не идентифицирован")</span>
+
+                                            <span>
+                                                @(log.UserFullName ?? "Не ідентифіковано")
+                                            </span>
                                         </div>
                                     </td>
+
                                     <td>@log.AccessPointName</td>
+
                                     <td>
-                                        <span class="@GetStatusClass(log.StatusName)">
-                                            @log.StatusName
+                                        <span class="@GetLogStatusClass(log.StatusName)">
+                                            @GetLogStatusLabel(log.StatusName)
                                         </span>
                                     </td>
+
                                     <td>
                                         @(log.SimilarityScore.HasValue
                                             ? $"{log.SimilarityScore.Value:P1}"
                                             : "—")
                                     </td>
-                                    <td>@log.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+
+                                    <td>
+                                        @log.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+                                    </td>
                                 </tr>
                             }
                         </tbody>
@@ -241,13 +411,18 @@
             }
         </section>
     }
-
 </div>
 
 @code {
     private DashboardResponse? _dashboard;
+
+    private List<DoorStatusResponse> _doors = [];
+
     private bool _isLoading;
+    private bool _doorsLoading;
+
     private string? _errorMessage;
+    private string? _doorsErrorMessage;
 
     protected override async Task OnInitializedAsync()
     {
@@ -259,6 +434,9 @@
         _isLoading = true;
         _errorMessage = null;
 
+        _doorsLoading = true;
+        _doorsErrorMessage = null;
+
         try
         {
             _dashboard = await DashboardClient.GetDashboardAsync();
@@ -268,29 +446,114 @@
             _errorMessage = exception switch
             {
                 HttpRequestException =>
-                    "Не удалось подключиться к API. Проверь, запущен ли FaceIdManager.Api.",
+                    "Не вдалося підключитися до API. Перевір, чи запущено FaceIdManager.Api.",
 
                 TaskCanceledException =>
-                    "Превышено время ожидания ответа от API.",
+                    "Перевищено час очікування відповіді від API.",
 
                 _ =>
-                    "Произошла ошибка при загрузке данных."
+                    "Під час завантаження даних сталася помилка."
             };
         }
         finally
         {
             _isLoading = false;
         }
+
+        try
+        {
+            _doors = await AccessControlClient.GetDoorStatesAsync();
+        }
+        catch (Exception exception)
+        {
+            _doorsErrorMessage = exception switch
+            {
+                HttpRequestException =>
+                    "Не вдалося отримати відповідь від API контролерів.",
+
+                TaskCanceledException =>
+                    "Перевищено час очікування відповіді контролерів.",
+
+                _ =>
+                    "Не вдалося завантажити стан точок доступу."
+            };
+        }
+        finally
+        {
+            _doorsLoading = false;
+        }
     }
 
-    private static string GetStatusClass(string statusName)
+    private static string GetDoorStatusLabel(DoorStatusResponse door)
+    {
+        if (!door.IsActive)
+            return "Неактивна";
+
+        return door.DoorState switch
+        {
+            "Closed" => "Зачинена",
+            "Opening" => "Відчиняється",
+            "Open" => "Відчинена",
+            "Closing" => "Зачиняється",
+            "Locked" => "Заблокована",
+            "Error" => "Помилка",
+            _ => "Невідомо"
+        };
+    }
+
+    private static string GetDoorStatusClass(DoorStatusResponse door)
+    {
+        if (!door.IsActive)
+            return "status-badge status-inactive";
+
+        return door.DoorState switch
+        {
+            "Open" => "status-badge status-success",
+            "Opening" or "Closing" => "status-badge status-warning",
+            "Error" => "status-badge status-danger",
+            "Locked" => "status-badge status-warning",
+            "Closed" => "status-badge status-neutral",
+            _ => "status-badge status-neutral"
+        };
+    }
+
+    private static string GetDoorIndicatorClass(DoorStatusResponse door)
+    {
+        if (!door.IsActive)
+            return "door-indicator-inactive";
+
+        return door.DoorState switch
+        {
+            "Open" => "door-indicator-open",
+            "Opening" or "Closing" => "door-indicator-transition",
+            "Error" => "door-indicator-error",
+            "Locked" => "door-indicator-locked",
+            "Closed" => "door-indicator-closed",
+            _ => "door-indicator-unknown"
+        };
+    }
+
+    private static string GetLogStatusLabel(string statusName)
+    {
+        return statusName switch
+        {
+            "Confirmed" => "Доступ дозволено",
+            "NotFound" => "Не розпізнано",
+            "ScanFailed" => "Помилка сканування",
+            "CameraUnavailable" => "Камера недоступна",
+            "AccessDenied" => "Доступ заборонено",
+            _ => statusName
+        };
+    }
+
+    private static string GetLogStatusClass(string statusName)
     {
         return statusName switch
         {
             "Confirmed" => "status-badge status-success",
-            "NotFound" => "status-badge status-danger",
-            "ScanFailed" => "status-badge status-warning",
-            "CameraUnavailable" => "status-badge status-warning",
+            "NotFound" or "AccessDenied" => "status-badge status-danger",
+            "ScanFailed" or "CameraUnavailable" =>
+                "status-badge status-warning",
             _ => "status-badge status-neutral"
         };
     }

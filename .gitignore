@@ -40,6 +40,9 @@ __pycache__/
 *.dump
 *.backup
 
+# 3D models and Blender projects
+*.glb
+*.blend
 # ML model weights
 *.onnx
 *.pth
@@ -47,3 +50,6 @@ __pycache__/
 
 # Local source backups
 backups/
+
+# Node.js dependencies
+**/node_modules/

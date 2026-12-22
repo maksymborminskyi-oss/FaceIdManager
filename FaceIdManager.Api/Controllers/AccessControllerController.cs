@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.AccessControl;
 using FaceIdManager.Api.Services.AccessControl;
@@ -23,6 +24,7 @@ public class AccessControllerController : ControllerBase
 
     // GET: api/access-controller/{accessPointId}/state
     [HttpGet("{accessPointId:long}/state")]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<IActionResult> GetDoorState(
         long accessPointId,
         CancellationToken cancellationToken)
@@ -53,6 +55,7 @@ public class AccessControllerController : ControllerBase
 
     // GET: api/access-controller/states
     [HttpGet("states")]
+    [Authorize(Policy = "AdminOrOperator")]
     public async Task<ActionResult<List<DoorStatusResponse>>> GetAllDoorStates(
         CancellationToken cancellationToken)
     {

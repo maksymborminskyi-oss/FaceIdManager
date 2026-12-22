@@ -569,6 +569,61 @@ namespace FaceIdManager.Api.Migrations
                     b.ToTable("face_embedding", (string)null);
                 });
 
+            modelBuilder.Entity("FaceIdManager.Api.Entities.Notification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_read");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("message");
+
+                    b.Property<long?>("RelatedUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("related_user_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RelatedUserId");
+
+                    b.HasIndex("AccountId", "IsRead", "CreatedAt");
+
+                    b.ToTable("notification", (string)null);
+                });
+
             modelBuilder.Entity("FaceIdManager.Api.Entities.Position", b =>
                 {
                     b.Property<long>("Id")
@@ -759,6 +814,24 @@ namespace FaceIdManager.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Face");
+                });
+
+            modelBuilder.Entity("FaceIdManager.Api.Entities.Notification", b =>
+                {
+                    b.HasOne("FaceIdManager.Api.Entities.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FaceIdManager.Api.Entities.AppUser", "RelatedUser")
+                        .WithMany()
+                        .HasForeignKey("RelatedUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Account");
+
+                    b.Navigation("RelatedUser");
                 });
 
             modelBuilder.Entity("FaceIdManager.Api.Entities.AccessLogStatus", b =>

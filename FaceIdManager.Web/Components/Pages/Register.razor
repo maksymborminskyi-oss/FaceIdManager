@@ -1,0 +1,150 @@
+@page "/register"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@inject RegistrationApiClient RegistrationApiClient
+@inject NavigationManager Navigation
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Authentication
+
+<PageTitle>Реєстрація | FaceIdManager</PageTitle>
+
+<div class="container mt-5" style="max-width: 480px;">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            <h2 class="text-center mb-3">FaceIdManager</h2>
+            <h5 class="text-center mb-4">Реєстрація</h5>
+
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="alert alert-danger">@ErrorMessage</div>
+            }
+
+            <EditForm Model="FormModel"
+                    OnSubmit="HandleRegister"
+                    FormName="RegisterForm">
+
+                <div class="mb-3">
+                    <label class="form-label">Прізвище</label>
+                    <input class="form-control"
+                        @bind="FormModel.LastName"
+                        @bind:event="oninput" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Ім’я</label>
+                    <input class="form-control"
+                        @bind="FormModel.FirstName"
+                        @bind:event="oninput" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">По батькові (необов’язково)</label>
+                    <input class="form-control"
+                        @bind="FormModel.MiddleName"
+                        @bind:event="oninput" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <input class="form-control"
+                        type="email"
+                        @bind="FormModel.Email"
+                        @bind:event="oninput" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Ім’я користувача</label>
+                    <input class="form-control"
+                        @bind="FormModel.Username"
+                        @bind:event="oninput" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Пароль</label>
+                    <input class="form-control"
+                        type="password"
+                        @bind="FormModel.Password"
+                        @bind:event="oninput" />
+                </div>
+
+                <button type="submit"
+                        class="btn btn-primary w-100"
+                        disabled="@IsSubmitting">
+                    @(IsSubmitting ? "Реєстрація..." : "Зареєструватися")
+                </button>
+            </EditForm>
+
+            <div class="text-center mt-3">
+                Вже маєте обліковий запис?
+                <a href="/login">Увійти</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private RegisterRequest FormModel { get; set; } = new();
+
+    private string? ErrorMessage;
+    private bool IsSubmitting;
+
+    private async Task HandleRegister()
+    {
+        if (IsSubmitting)
+            return;
+
+        ErrorMessage = null;
+
+        var missingFields = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(FormModel.FirstName))
+            missingFields.Add("Ім’я");
+
+        if (string.IsNullOrWhiteSpace(FormModel.LastName))
+            missingFields.Add("Прізвище");
+
+        if (string.IsNullOrWhiteSpace(FormModel.Email))
+            missingFields.Add("Email");
+
+        if (string.IsNullOrWhiteSpace(FormModel.Username))
+            missingFields.Add("Ім’я користувача");
+
+        if (string.IsNullOrWhiteSpace(FormModel.Password))
+            missingFields.Add("Пароль");
+
+        if (missingFields.Count > 0)
+        {
+            ErrorMessage = $"Не отримано значення полів: {string.Join(", ", missingFields)}.";
+            return;
+        }
+
+        if (FormModel.Password.Length < 8)
+        {
+            ErrorMessage = "Пароль має містити щонайменше 8 символів.";
+            return;
+        }
+
+        IsSubmitting = true;
+
+        try
+        {
+            var response = await RegistrationApiClient.RegisterAsync(FormModel);
+
+            if (response is null)
+            {
+                ErrorMessage = "Не вдалося зареєструватися. Можливо, ця електронна адреса або ім’я користувача вже зайняті.";
+                return;
+            }
+
+            Navigation.NavigateTo("/login?registered=1");
+        }
+        catch
+        {
+            ErrorMessage = "Не вдалося зв’язатися із сервером. Спробуйте пізніше.";
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+}

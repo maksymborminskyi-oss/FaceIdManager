@@ -5,13 +5,14 @@ namespace FaceIdManager.Api.DTOs.AccessPoints;
 public class UpdateAccessPointRequest
 {
     [Required]
-    [StringLength(100)]
+    [StringLength(150, MinimumLength = 2)]
     public string Name { get; set; } = string.Empty;
 
     [Required]
-    [StringLength(200)]
+    [StringLength(255, MinimumLength = 2)]
     public string Location { get; set; } = string.Empty;
 
+    [StringLength(1000)]
     public string? Description { get; set; }
 
     public bool IsActive { get; set; }
@@ -27,4 +28,7 @@ public class UpdateAccessPointRequest
 
     [Range(0, 360)]
     public float RotationY { get; set; }
+
+    [StringLength(255)]
+    public string? ModelNodeName { get; set; }
 }

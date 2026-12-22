@@ -1,9 +1,11 @@
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.AppUsers;
-using FaceIdManager.Api.DTOs.Common;    
+using FaceIdManager.Api.DTOs.Common;
 using FaceIdManager.Api.Entities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
+using System.Security.Claims;
 using Npgsql;
 
 namespace FaceIdManager.Api.Controllers;
@@ -13,10 +15,17 @@ namespace FaceIdManager.Api.Controllers;
 public class AppUsersController : ControllerBase
 {
     private readonly AppDbContext _dbContext;
+    private readonly IWebHostEnvironment _environment;
+    private readonly ILogger<AppUsersController> _logger;
 
-    public AppUsersController(AppDbContext dbContext)
+    public AppUsersController(
+        AppDbContext dbContext,
+        IWebHostEnvironment environment,
+        ILogger<AppUsersController> logger)
     {
         _dbContext = dbContext;
+        _environment = environment;
+        _logger = logger;
     }
 
     private static AppUserResponse ToResponse(AppUser appUser)
@@ -37,7 +46,52 @@ public class AppUsersController : ControllerBase
         };
     }
 
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<AppUserResponse>> GetCurrentUser()
+    {
+        var userIdClaim = User.FindFirst("user_id")?.Value;
+
+        if (!long.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var appUser = await _dbContext.AppUsers
+            .AsNoTracking()
+            .Include(user => user.Department)
+            .Include(user => user.Position)
+            .FirstOrDefaultAsync(user => user.Id == userId);
+
+        if (appUser is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(ToResponse(appUser));
+    }
+
+    [Authorize(Policy = "AdminOrOperator")]
+    [HttpGet("statistics")]
+    public async Task<ActionResult<EmployeeStatisticsResponse>> GetStatistics()
+    {
+        var totalUsers = await _dbContext.AppUsers.CountAsync();
+
+        var activeUsers = await _dbContext.AppUsers
+            .CountAsync(user => user.IsActive);
+
+        var response = new EmployeeStatisticsResponse
+        {
+            TotalUsers = totalUsers,
+            ActiveUsers = activeUsers,
+            InactiveUsers = totalUsers - activeUsers
+        };
+
+        return Ok(response);
+    }
+
     // GET: .../users
+    [Authorize(Policy = "AdminOrOperator")]
     [HttpGet]
     public async Task<IActionResult> GetUsers(
         [FromQuery] string? search,
@@ -148,6 +202,7 @@ public class AppUsersController : ControllerBase
         return Ok(response);
     }
 
+    [Authorize(Policy = "AdminOrOperator")]
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetUserById(long id)
     {
@@ -165,6 +220,7 @@ public class AppUsersController : ControllerBase
         return Ok(ToResponse(user));
     }
 
+    [Authorize(Policy = "AdminOnly")]
     [HttpPost]
     public async Task<IActionResult> CreateUser(
         CreateAppUserRequest request
@@ -255,6 +311,7 @@ public class AppUsersController : ControllerBase
         );
     }
 
+    [Authorize(Policy = "AdminOnly")]
     [HttpPut("{id:long}")]
     public async Task<IActionResult> UpdateUser(
         long id,
@@ -327,20 +384,34 @@ public class AppUsersController : ControllerBase
         return NoContent();
     }
 
+    [Authorize(Policy = "AdminOnly")]
     [HttpDelete("{id:long}")]
-    public async Task<ActionResult> DeleteUser(
-        long id
-    )
+    public async Task<ActionResult> DeleteUser(long id)
     {
         var user = await _dbContext.AppUsers
-            .FindAsync(id);
+            .Include(u => u.Account)
+            .Include(u => u.AccessPermissions)
+            .FirstOrDefaultAsync(u => u.Id == id);
 
         if (user == null)
         {
-            return NotFound();
+            return NotFound(new
+            {
+                message = "Сотрудник не найден."
+            });
         }
 
-        _dbContext.AppUsers.Remove(user);
+        user.IsActive = false;
+
+        if (user.Account != null)
+        {
+            user.Account.IsActive = false;
+        }
+
+        foreach (var permission in user.AccessPermissions)
+        {
+            permission.IsActive = false;
+        }
 
         await _dbContext.SaveChangesAsync();
 

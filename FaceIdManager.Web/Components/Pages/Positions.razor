@@ -1,0 +1,539 @@
+@page "/positions"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using Microsoft.AspNetCore.Components.Forms
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Positions
+@using FaceIdManager.Web.DTOs.Employees
+
+@inject PositionsApiClient PositionsClient
+@inject EmployeesApiClient EmployeesClient
+
+<PageTitle>Посади | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Посади</h1>
+            <p>Керування посадами працівників</p>
+        </div>
+
+        <button class="primary-button"
+                @onclick="OpenCreateModal">
+            + Додати посаду
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+
+            <button class="alert-close"
+                    @onclick="() => errorMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="employees-alert success-alert">
+            @successMessage
+
+            <button class="alert-close"
+                    @onclick="() => successMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    <div class="employees-statistics">
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього посад</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : positions.Count)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього працівників</div>
+            <div class="statistic-value">
+                @(isLoading ? "..." : employees.Count)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Вільні посади</div>
+            <div class="statistic-value">
+                @(isLoading
+                    ? "..."
+                    : positions.Count(position =>
+                        GetEmployeesCount(position.Id) == 0))
+            </div>
+        </div>
+
+    </div>
+
+    <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Пошук за назвою або описом..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <button class="secondary-button"
+                @onclick="LoadDataAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+
+    </div>
+
+    <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                Завантаження посад...
+            </div>
+        }
+        else if (FilteredPositions.Count == 0)
+        {
+            <div class="employees-state">
+                <h3>Посад не знайдено</h3>
+                <p>Змініть параметри пошуку або створіть нову посаду.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Назва посади</th>
+                        <th>Опис</th>
+                        <th>Працівники</th>
+                        <th>Дата створення</th>
+                        <th>Дії</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var position in FilteredPositions)
+                    {
+                        <tr @key="position.Id">
+
+                            <td>
+                                <div class="employee-name">
+                                    @position.Name
+                                </div>
+                            </td>
+
+                            <td>
+                                @(string.IsNullOrWhiteSpace(position.Desctiption)
+                                    ? "—"
+                                    : position.Desctiption)
+                            </td>
+
+                            <td>
+                                @GetEmployeesCount(position.Id)
+                            </td>
+
+                            <td>
+                                @position.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")
+                            </td>
+
+                            <td>
+                                <div class="employee-actions">
+
+                                    <button class="action-button edit-action"
+                                            @onclick="() => OpenEditModal(position)">
+                                        Змінити
+                                    </button>
+
+                                    <button class="action-button delete-action"
+                                            @onclick="() => OpenDeleteModal(position)">
+                                        Видалити
+                                    </button>
+
+                                </div>
+                            </td>
+
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+</div>
+
+@if (isCreateModalOpen)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <h2>Додати посаду</h2>
+
+                <button class="modal-close"
+                        @onclick="CloseCreateModal">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="createRequest"
+                      OnValidSubmit="CreatePositionAsync">
+
+                <DataAnnotationsValidator />
+
+                <div class="modal-body">
+
+                    <div class="form-group">
+                        <label>Назва посади *</label>
+
+                        <InputText class="form-control"
+                                   @bind-Value="createRequest.Name" />
+
+                        <ValidationMessage For="@(() => createRequest.Name)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Опис</label>
+
+                        <InputTextArea class="form-control"
+                                       @bind-Value="createRequest.Description" />
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseCreateModal">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Збереження..." : "Створити посаду")
+                    </button>
+
+                </div>
+
+            </EditForm>
+
+        </div>
+    </div>
+}
+
+@if (isEditModalOpen)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+
+            <div class="modal-header">
+                <h2>Редагувати посаду</h2>
+
+                <button class="modal-close"
+                        @onclick="CloseEditModal">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="updateRequest"
+                      OnValidSubmit="UpdatePositionAsync">
+
+                <DataAnnotationsValidator />
+
+                <div class="modal-body">
+
+                    <div class="form-group">
+                        <label>Назва посади *</label>
+
+                        <InputText class="form-control"
+                                   @bind-Value="updateRequest.Name" />
+
+                        <ValidationMessage For="@(() => updateRequest.Name)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Опис</label>
+
+                        <InputTextArea class="form-control"
+                                       @bind-Value="updateRequest.Descripotion" />
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseEditModal">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Збереження..." : "Зберегти")
+                    </button>
+
+                </div>
+
+            </EditForm>
+
+        </div>
+    </div>
+}
+
+@if (isDeleteModalOpen && deletingPosition is not null)
+{
+    <div class="modal-backdrop">
+        <div class="employee-modal">
+            <div class="modal-header">
+                <h2>Видалити посаду</h2>
+                <button class="modal-close" @onclick="CloseDeleteModal">×</button>
+            </div>
+
+            <div class="modal-body">
+                <p>
+                    Ви справді хочете видалити посаду
+                    <strong>@deletingPosition.Name</strong>?
+                </p>
+                <p class="text-muted">
+                    Якщо до посади прив’язані працівники, видалити її не вдасться.
+                </p>
+            </div>
+
+            <div class="modal-footer">
+                <button class="secondary-button"
+                        @onclick="CloseDeleteModal">
+                    Скасувати
+                </button>
+
+                <button class="danger-button"
+                        @onclick="DeletePositionAsync"
+                        disabled="@isSaving">
+                    @(isSaving ? "Видалення..." : "Видалити")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<PositionResponse> positions = [];
+    private List<EmployeeResponse> employees = [];
+
+    private string searchText = string.Empty;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private bool isLoading = true;
+    private bool isSaving;
+
+    private bool isCreateModalOpen;
+
+    private CreatePositionRequest createRequest = new();
+
+    private bool isEditModalOpen;
+    private long editingPositionId;
+
+    private UpdatePositionRequest updateRequest = new();
+
+    private bool isDeleteModalOpen;
+    private PositionResponse? deletingPosition;
+
+    private List<PositionResponse> FilteredPositions =>
+        positions
+            .Where(position =>
+                string.IsNullOrWhiteSpace(searchText) ||
+                position.Name.Contains(
+                    searchText,
+                    StringComparison.OrdinalIgnoreCase) ||
+                (position.Desctiption?.Contains(
+                    searchText,
+                    StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            positions = await PositionsClient.GetPositionsAsync();
+
+            employees.Clear();
+
+            var firstPage = await EmployeesClient.GetEmployeesAsync(
+                page: 1,
+                pageSize: 100);
+
+            employees.AddRange(firstPage.Items);
+
+            for (var page = 2; page <= firstPage.TotalPages; page++)
+            {
+                var response = await EmployeesClient.GetEmployeesAsync(
+                    page: page,
+                    pageSize: 100);
+
+                employees.AddRange(response.Items);
+            }
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити дані. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private int GetEmployeesCount(long positionId)
+    {
+        return employees.Count(employee =>
+            employee.PositionId == positionId);
+    }
+
+    private void OpenCreateModal()
+    {
+        createRequest = new CreatePositionRequest();
+        isCreateModalOpen = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        isCreateModalOpen = false;
+    }
+
+    private async Task CreatePositionAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await PositionsClient.CreatePositionAsync(createRequest);
+
+            isCreateModalOpen = false;
+            createRequest = new CreatePositionRequest();
+
+            await LoadDataAsync();
+
+            successMessage = "Посаду успішно створено.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося створити посаду. Перевірте введені дані.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenEditModal(PositionResponse position)
+    {
+        editingPositionId = position.Id;
+
+        updateRequest = new UpdatePositionRequest
+        {
+            Name = position.Name,
+            Descripotion = position.Desctiption
+        };
+
+        isEditModalOpen = true;
+    }
+
+    private void CloseEditModal()
+    {
+        isEditModalOpen = false;
+    }
+
+    private async Task UpdatePositionAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await PositionsClient.UpdatePositionAsync(
+                editingPositionId,
+                updateRequest);
+
+            isEditModalOpen = false;
+
+            await LoadDataAsync();
+
+            successMessage = "Посаду успішно оновлено.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося оновити посаду. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenDeleteModal(PositionResponse position)
+    {
+        deletingPosition = position;
+        isDeleteModalOpen = true;
+    }
+
+    private void CloseDeleteModal()
+    {
+        isDeleteModalOpen = false;
+        deletingPosition = null;
+    }
+
+    private async Task DeletePositionAsync()
+    {
+        if (deletingPosition is null)
+            return;
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await PositionsClient.DeletePositionAsync(deletingPosition.Id);
+
+            CloseDeleteModal();
+            await LoadDataAsync();
+
+            successMessage = "Посаду успішно видалено.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося видалити посаду. Можливо, з нею пов’язані працівники.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

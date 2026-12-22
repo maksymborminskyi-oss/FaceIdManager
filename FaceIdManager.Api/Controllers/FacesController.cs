@@ -4,6 +4,8 @@ using FaceIdManager.Api.Entities;
 using FaceIdManager.Api.Services.Python;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
+using System.Security.Claims;
 using Pgvector;
 
 namespace FaceIdManager.Api.Controllers;
@@ -33,6 +35,7 @@ public class FacesController : ControllerBase
     }
 
     // GET: api/faces
+    [Authorize(Policy = "AdminOrOperator")]
     [HttpGet]
     public async Task<ActionResult<List<FaceResponse>>> GetFaces()
     {
@@ -51,6 +54,7 @@ public class FacesController : ControllerBase
     }
 
     // GET: api/faces/{id}
+    [Authorize(Policy = "AdminOrOperator")]
     [HttpGet("{id:long}")]
     public async Task<ActionResult<FaceResponse>> GetFaceById(long id)
     {
@@ -75,6 +79,7 @@ public class FacesController : ControllerBase
     }
 
     // GET: api/faces/user/{userId}
+    [Authorize(Policy = "AdminOrOperator")]
     [HttpGet("user/{userId:long}")]
     public async Task<ActionResult<List<FaceResponse>>> GetFacesByUser(long userId)
     {
@@ -104,7 +109,35 @@ public class FacesController : ControllerBase
         return Ok(faces);
     }
 
+    // GET: api/faces/me
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<List<FaceResponse>>> GetMyFaces()
+    {
+        var userIdClaim = User.FindFirst("user_id")?.Value;
+
+        if (!long.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var faces = await _dbContext.Faces
+            .AsNoTracking()
+            .Where(face => face.UserId == userId)
+            .Select(face => new FaceResponse
+            {
+                Id = face.Id,
+                UserId = face.UserId,
+                PhotoPath = face.PhotoPath,
+                CreatedAt = face.CreatedAt
+            })
+            .ToListAsync();
+
+        return Ok(faces);
+    }
+
     // POST: api/faces
+    [Authorize(Policy = "AdminOnly")]
     [HttpPost]
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<FaceResponse>> CreateFace(
@@ -307,6 +340,7 @@ public class FacesController : ControllerBase
     }
 
     // DELETE: api/faces/{id}
+    [Authorize(Policy = "AdminOnly")]
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> DeleteFace(long id)
     {

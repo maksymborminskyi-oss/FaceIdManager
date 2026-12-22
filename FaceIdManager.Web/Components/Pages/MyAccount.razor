@@ -1,0 +1,179 @@
+@page "/my-account"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+@using FaceIdManager.Web.DTOs.Accounts
+@using FaceIdManager.Web.Services
+
+@inject AccountsApiClient AccountsClient
+
+<PageTitle>Мій обліковий запис | FaceIdManager</PageTitle>
+
+<div class="container mt-4">
+    <h2>Мій обліковий запис</h2>
+    <p class="text-muted">Інформація про обліковий запис і налаштування безпеки.</p>
+
+    @if (_isLoading)
+    {
+        <p>Завантаження даних...</p>
+    }
+    else if (_account is not null)
+    {
+        <div class="card p-4 mb-4">
+            <h4>Інформація про обліковий запис</h4>
+
+            <p><strong>Логін:</strong> @_account.Username</p>
+            <p><strong>Роль:</strong> @_account.RoleName</p>
+            <p>
+                <strong>Статус:</strong>
+                @(_account.IsActive ? "Активний" : "Неактивний")
+            </p>
+            <p>
+                <strong>Дата створення:</strong>
+                @_account.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+            </p>
+        </div>
+
+        <div class="card p-4">
+            <h4>Зміна пароля</h4>
+
+            <div class="mb-3">
+                <label class="form-label">Поточний пароль</label>
+                <input type="password"
+                       class="form-control"
+                       @bind="_currentPassword" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Новий пароль</label>
+                <input type="password"
+                       class="form-control"
+                       @bind="_newPassword" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Повторіть новий пароль</label>
+                <input type="password"
+                       class="form-control"
+                       @bind="_confirmPassword" />
+            </div>
+
+            <button class="btn btn-primary"
+                    @onclick="ChangePasswordAsync"
+                    disabled="@_isChangingPassword">
+                @(_isChangingPassword ? "Збереження..." : "Змінити пароль")
+            </button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_message))
+    {
+        <div class="alert @(_hasError ? "alert-danger" : "alert-success") mt-3">
+            @_message
+        </div>
+    }
+</div>
+
+@code {
+    private AccountResponse? _account;
+
+    private string _currentPassword = string.Empty;
+    private string _newPassword = string.Empty;
+    private string _confirmPassword = string.Empty;
+
+    private string _message = string.Empty;
+
+    private bool _isLoading = true;
+    private bool _isChangingPassword;
+    private bool _hasError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _account = await AccountsClient.GetMyAccountAsync();
+        }
+        catch (Exception)
+        {
+            _hasError = true;
+            _message = "Не вдалося завантажити дані облікового запису. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        _message = string.Empty;
+        _hasError = false;
+
+        if (string.IsNullOrWhiteSpace(_currentPassword) ||
+            string.IsNullOrWhiteSpace(_newPassword))
+        {
+            ShowError("Заповніть усі поля.");
+            return;
+        }
+
+        if (_newPassword.Length < 8)
+        {
+            ShowError("Новий пароль має містити щонайменше 8 символів.");
+            return;
+        }
+
+        if (_newPassword != _confirmPassword)
+        {
+            ShowError("Нові паролі не збігаються.");
+            return;
+        }
+
+        _isChangingPassword = true;
+
+        try
+        {
+            await AccountsClient.ChangeMyPasswordAsync(
+                new ChangeMyPasswordRequest
+                {
+                    CurrentPassword = _currentPassword,
+                    NewPassword = _newPassword
+                });
+
+            _currentPassword = string.Empty;
+            _newPassword = string.Empty;
+            _confirmPassword = string.Empty;
+
+            _message = "Пароль успішно змінено.";
+        }
+        catch (HttpRequestException exception)
+        {
+            ShowError(exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.BadRequest =>
+                    "Поточний пароль неправильний або новий пароль не відповідає вимогам.",
+
+                System.Net.HttpStatusCode.Unauthorized =>
+                    "Необхідно увійти в систему повторно.",
+
+                System.Net.HttpStatusCode.Forbidden =>
+                    "У вас недостатньо прав для виконання цієї дії.",
+
+                _ => "Не вдалося змінити пароль. Спробуйте пізніше."
+            });
+        }
+        catch (Exception)
+        {
+            ShowError("Не вдалося змінити пароль. Спробуйте пізніше.");
+        }
+        finally
+        {
+            _isChangingPassword = false;
+        }
+    }
+
+    private void ShowError(string message)
+    {
+        _hasError = true;
+        _message = message;
+    }
+}

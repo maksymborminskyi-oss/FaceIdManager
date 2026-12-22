@@ -1,41 +1,78 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
 
-<div class="app-shell">
+@if (IsAuthenticationPage)
+{
+    <main class="auth-content">
+        @Body
+    </main>
+}
+else
+{
+    <div class="app-shell">
+        <aside class="sidebar">
+            <NavMenu />
+        </aside>
 
-    <aside class="sidebar">
-        <NavMenu />
-    </aside>
-
-    <div class="main-panel">
-
-        <header class="topbar">
-            <div class="topbar-heading">
-                <span class="topbar-label">FACE ID MANAGEMENT SYSTEM</span>
-                <span class="topbar-title">Система управления доступом</span>
-            </div>
-
-            <div class="topbar-right">
-                <div class="system-status">
-                    <span class="status-indicator"></span>
-                    Система управления
+        <div class="main-panel">
+            <header class="topbar">
+                <div class="topbar-heading">
+                    <span class="topbar-context">FaceIdManager / Control Center</span>
+                    <span class="topbar-title">Система керування доступом</span>
                 </div>
-            </div>
-        </header>
 
-        <main class="content-area">
-            @Body
-        </main>
+                <div class="topbar-right">
+                    <AuthorizeView Roles="Admin">
+                        <Authorized>
+                            <NotificationsBell />
+                        </Authorized>
+                    </AuthorizeView>
 
-        <footer class="app-footer">
-            <span>FaceIdManager</span>
-            <span>Система биометрического контроля доступа</span>
-        </footer>
+                    <span class="system-indicator" aria-hidden="true"></span>
+                    <span class="system-indicator-label">Робочий простір</span>
+                </div>
+            </header>
 
+            <main class="content-area">
+                @Body
+            </main>
+
+            <footer class="app-footer">
+                <span>FaceIdManager</span>
+                <span>Система біометричної ідентифікації та контролю доступу</span>
+            </footer>
+        </div>
     </div>
-</div>
+}
 
 <div id="blazor-error-ui" data-nosnippet>
-    Произошла непредвиденная ошибка.
-    <a href="." class="reload">Перезагрузить</a>
-    <button type="button" class="dismiss">×</button>
+    <span>Сталася непередбачена помилка.</span>
+    <a href="." class="reload">Перезавантажити сторінку</a>
+    <button type="button" class="dismiss" aria-label="Закрити">×</button>
 </div>
+
+@code {
+    private bool IsAuthenticationPage =>
+        Navigation.ToBaseRelativePath(Navigation.Uri)
+            .Split('?')[0]
+            .TrimEnd('/')
+            .ToLowerInvariant() is "login" or "register";
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(
+        object? sender,
+        Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

@@ -4,6 +4,8 @@ using FaceIdManager.Api.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
+using System.Security.Claims;
 
 namespace FaceIdManager.Api.Controllers;
 
@@ -22,7 +24,95 @@ public class AccountsController : ControllerBase
         _passwordHasher = passwordHasher;
     }
 
+    [HttpGet("me")]
+    [Authorize]
+    public async Task<ActionResult<AccountResponse>> GetMyAccount()
+    {
+        var accountIdClaim = User.FindFirst("account_id")?.Value;
+
+        if (!long.TryParse(accountIdClaim, out var accountId))
+        {
+            return Unauthorized();
+        }
+
+        var account = await _dbContext.Accounts
+            .AsNoTracking()
+            .Include(a => a.Role)
+            .FirstOrDefaultAsync(a => a.Id == accountId);
+
+        if (account == null)
+        {
+            return NotFound();
+        }
+
+        var response = new AccountResponse
+        {
+            Id = account.Id,
+            UserId = account.UserId,
+            Username = account.Username,
+            RoleId = account.RoleId,
+            RoleName = account.Role.Name,
+            IsActive = account.IsActive,
+            CreatedAt = account.CreatedAt
+        };
+
+        return Ok(response);
+    }
+
+    [HttpPut("me/password")]
+    [Authorize]
+    public async Task<IActionResult> ChangeMyPassword(
+        ChangeMyPasswordRequest request)
+    {
+        var accountIdClaim = User.FindFirst("account_id")?.Value;
+
+        if (!long.TryParse(accountIdClaim, out var accountId))
+        {
+            return Unauthorized();
+        }
+
+        var account = await _dbContext.Accounts.FindAsync(accountId);
+
+        if (account == null)
+        {
+            return NotFound();
+        }
+
+        var passwordResult = _passwordHasher.VerifyHashedPassword(
+            account,
+            account.PasswordHash,
+            request.CurrentPassword
+        );
+
+        if (passwordResult == PasswordVerificationResult.Failed)
+        {
+            return BadRequest(new
+            {
+                message = "Current password is incorrect."
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.NewPassword) ||
+            request.NewPassword.Length < 8)
+        {
+            return BadRequest(new
+            {
+                message = "New password must contain at least 8 characters."
+            });
+        }
+
+        account.PasswordHash = _passwordHasher.HashPassword(
+            account,
+            request.NewPassword
+        );
+
+        await _dbContext.SaveChangesAsync();
+
+        return NoContent();
+    }
+
     [HttpGet]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<List<AccountResponse>>> GetAccounts()
     {
         var accounts = await _dbContext.Accounts
@@ -45,6 +135,7 @@ public class AccountsController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<AccountResponse>> GetAccountById(long id)
     {
         var account = await _dbContext.Accounts
@@ -72,6 +163,7 @@ public class AccountsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<AccountResponse>> CreateAccount(
         CreateAccountRequest request)
     {
@@ -147,6 +239,7 @@ public class AccountsController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> UpdateAccount(
         long id,
         UpdateAccountRequest request)
@@ -196,6 +289,7 @@ public class AccountsController : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> DeleteAccount(long id)
     {
         var account = await _dbContext.Accounts

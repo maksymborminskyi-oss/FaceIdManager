@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.Roles;
 using FaceIdManager.Api.Entities;
@@ -18,6 +19,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<List<RoleResponse>>> GetRoles()
     {
         var roles = await _dbContext.Roles
@@ -35,6 +37,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<RoleResponse>> GetRoleById(long id)
     {
         var role = await _dbContext.Roles
@@ -58,6 +61,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<ActionResult<RoleResponse>> CreateRole(
         CreateRoleRequest request
     )
@@ -110,6 +114,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> UpdateRole(
         long id,
         UpdateRoleRequest request
@@ -157,6 +162,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> DeleteRole(long id)
     {
         var role = await _dbContext.Roles

@@ -1,0 +1,131 @@
+@page "/my-permissions"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.AccessPermissions
+
+@inject AccessPermissionsApiClient PermissionsClient
+
+<PageTitle>Мої дозволи | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+    <div class="page-header">
+        <div>
+            <h1>Мої дозволи</h1>
+            <p>Список точок доступу, до яких ви маєте дозвіл</p>
+        </div>
+
+        <button class="secondary-button"
+                @onclick="LoadPermissionsAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error">
+            @errorMessage
+        </div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="employees-state">
+            Завантаження дозволів...
+        </div>
+    }
+    else if (permissions.Count == 0)
+    {
+        <div class="employees-state">
+            Наразі у вас немає дозволів на доступ.
+        </div>
+    }
+    else
+    {
+        <div class="employees-table-container">
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Точка доступу</th>
+                        <th>Діє з</th>
+                        <th>Діє до</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var permission in permissions)
+                    {
+                        <tr>
+                            <td>@permission.AccessPointName</td>
+                            <td>@permission.ValidFrom.ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>
+                                @(permission.ValidUntil?.ToString("dd.MM.yyyy HH:mm") ?? "Без обмежень")
+                            </td>
+                            <td>
+                                @if (IsPermissionCurrentlyValid(permission))
+                                {
+                                    <span class="status-badge success">Активний</span>
+                                }
+                                else
+                                {
+                                    <span class="status-badge danger">Неактивний</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<AccessPermissionResponse> permissions = new();
+
+    private bool isLoading;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPermissionsAsync();
+    }
+
+    private async Task LoadPermissionsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            permissions = await PermissionsClient.GetMyPermissionsAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            errorMessage = "Необхідно увійти в систему, щоб переглянути дозволи.";
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Не вдалося завантажити дозволи. Перевірте доступність API.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Сталася помилка під час завантаження дозволів.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static bool IsPermissionCurrentlyValid(
+        AccessPermissionResponse permission)
+    {
+        var now = DateTime.UtcNow;
+
+        return permission.IsActive
+            && permission.ValidFrom <= now
+            && (permission.ValidUntil == null || permission.ValidUntil >= now);
+    }
+}

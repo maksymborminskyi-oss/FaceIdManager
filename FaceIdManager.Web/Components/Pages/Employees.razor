@@ -1,4 +1,5 @@
 @page "/employees"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode InteractiveServer
 
 @using FaceIdManager.Web.Services
@@ -8,19 +9,19 @@
 
 @inject EmployeesApiClient EmployeesClient
 
-<PageTitle>Сотрудники | FaceIdManager</PageTitle>
+<PageTitle>Працівники | FaceIdManager</PageTitle>
 
 <div class="employees-page">
 
     <div class="page-header">
         <div>
-            <h1>Сотрудники</h1>
-            <p>Управление сотрудниками организации</p>
+            <h1>Працівники</h1>
+            <p>Керування працівниками організації</p>
         </div>
 
         <button class="primary-button"
                 @onclick="OpenCreateModal">
-            + Добавить сотрудника
+            + Додати працівника
         </button>
     </div>
 
@@ -36,12 +37,38 @@
         </div>
     }
 
+    <!-- Employee statistics -->
+    <div class="employees-statistics">
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього працівників</div>
+            <div class="statistic-value">
+                @(isStatisticsLoading ? "..." : statistics.TotalUsers)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Активні працівники</div>
+            <div class="statistic-value">
+                @(isStatisticsLoading ? "..." : statistics.ActiveUsers)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Неактивні працівники</div>
+            <div class="statistic-value">
+                @(isStatisticsLoading ? "..." : statistics.InactiveUsers)
+            </div>
+        </div>
+
+    </div>
+
     <!-- Search and filters -->
     <div class="employees-toolbar">
 
         <div class="search-box">
             <input type="text"
-                   placeholder="Поиск по ФИО, email, отделу или должности..."
+                   placeholder="Пошук за ПІБ, email, підрозділом або посадою..."
                    value="@searchText"
                    @oninput="OnSearchInputAsync" />
         </div>
@@ -49,15 +76,15 @@
         <select class="filter-select"
                 @bind="statusFilter"
                 @bind:after="OnFiltersChangedAsync">
-            <option value="all">Все сотрудники</option>
-            <option value="active">Активные</option>
-            <option value="inactive">Неактивные</option>
+            <option value="all">Усі працівники</option>
+            <option value="active">Активні</option>
+            <option value="inactive">Неактивні</option>
         </select>
 
         <select class="filter-select"
                 @bind="selectedDepartmentId"
                 @bind:after="OnFiltersChangedAsync">
-            <option value="">Все подразделения</option>
+            <option value="">Усі підрозділи</option>
 
             @foreach (var department in departments)
             {
@@ -70,7 +97,7 @@
         <select class="filter-select"
                 @bind="selectedPositionId"
                 @bind:after="OnFiltersChangedAsync">
-            <option value="">Все должности</option>
+            <option value="">Усі посади</option>
 
             @foreach (var position in positions)
             {
@@ -83,7 +110,7 @@
         <button class="secondary-button"
                 @onclick="RefreshDataAsync"
                 disabled="@isLoading">
-            Обновить
+            Оновити
         </button>
 
     </div>
@@ -94,14 +121,14 @@
         @if (isLoading)
         {
             <div class="employees-state">
-                Загрузка сотрудников...
+                Завантаження працівників...
             </div>
         }
         else if (employeesPage.Items.Count == 0)
         {
             <div class="employees-state">
-                <h3>Сотрудники не найдены</h3>
-                <p>Измени параметры поиска или добавь нового сотрудника.</p>
+                <h3>Працівники не найдены</h3>
+                <p>Змініть параметри пошуку або додайте нового працівника.</p>
             </div>
         }
         else
@@ -109,13 +136,13 @@
             <table class="employees-table">
                 <thead>
                     <tr>
-                        <th>Сотрудник</th>
+                        <th>Працівник</th>
                         <th>Email</th>
-                        <th>Подразделение</th>
-                        <th>Должность</th>
+                        <th>Підрозділ</th>
+                        <th>Посада</th>
                         <th>Статус</th>
-                        <th>Дата добавления</th>
-                        <th>Действия</th>
+                        <th>Дата додавання</th>
+                        <th>Дії</th>
                     </tr>
                 </thead>
 
@@ -138,7 +165,7 @@
 
                             <td>
                                 <span class="status-badge @(employee.IsActive ? "status-active" : "status-inactive")">
-                                    @(employee.IsActive ? "Активен" : "Неактивен")
+                                    @(employee.IsActive ? "Активний" : "Неактивний")
                                 </span>
                             </td>
 
@@ -150,15 +177,15 @@
                                 <div class="employee-actions">
 
                                     <button class="action-button edit-action"
-                                            title="Редактировать"
+                                            title="Редагувати"
                                             @onclick="() => OpenEditModal(employee)">
-                                        Изменить
+                                        Змінити
                                     </button>
 
                                     <button class="action-button delete-action"
-                                            title="Удалить"
+                                            title="Видалити"
                                             @onclick="() => AskDelete(employee)">
-                                        Удалить
+                                        Видалити
                                     </button>
 
                                 </div>
@@ -176,7 +203,7 @@
     <div class="employees-footer">
 
         <div>
-            Всего найдено:
+            Усього знайдено:
             <strong>@employeesPage.TotalCount</strong>
 
             <span>
@@ -196,14 +223,14 @@
                 </button>
 
                 <span>
-                    Страница <strong>@employeesPage.Page</strong>
-                    из <strong>@employeesPage.TotalPages</strong>
+                    Сторінка <strong>@employeesPage.Page</strong>
+                    із <strong>@employeesPage.TotalPages</strong>
                 </span>
 
                 <button class="secondary-button"
                         disabled="@(currentPage >= employeesPage.TotalPages || isLoading)"
                         @onclick="NextPageAsync">
-                    Вперёд →
+                    Далі →
                 </button>
 
             </div>
@@ -225,14 +252,14 @@
                 <div>
                     <h2>
                         @(isEditMode
-                            ? "Редактирование сотрудника"
-                            : "Новый сотрудник")
+                            ? "Редагування працівника"
+                            : "Новий працівник")
                     </h2>
 
                     <p>
                         @(isEditMode
-                            ? "Изменение информации о сотруднике"
-                            : "Заполни информацию о новом сотруднике")
+                            ? "Зміна інформації про працівника"
+                            : "Заповніть інформацію про нового працівника")
                     </p>
                 </div>
 
@@ -257,16 +284,16 @@
                 <div class="form-grid">
 
                     <div class="form-group">
-                        <label>Фамилия *</label>
+                        <label>Прізвище *</label>
 
                         <InputText @bind-Value="formModel.LastName"
-                                   placeholder="Иванов" />
+                                   placeholder="Іваненко" />
 
                         <ValidationMessage For="@(() => formModel.LastName)" />
                     </div>
 
                     <div class="form-group">
-                        <label>Имя *</label>
+                        <label>Ім'я *</label>
 
                         <InputText @bind-Value="formModel.FirstName"
                                    placeholder="Иван" />
@@ -275,10 +302,10 @@
                     </div>
 
                     <div class="form-group full-width">
-                        <label>Отчество</label>
+                        <label>По батькові</label>
 
                         <InputText @bind-Value="formModel.MiddleName"
-                                   placeholder="Иванович" />
+                                   placeholder="Іваненкоич" />
 
                         <ValidationMessage For="@(() => formModel.MiddleName)" />
                     </div>
@@ -294,12 +321,12 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Подразделение *</label>
+                        <label>Підрозділ *</label>
 
                         <InputSelect @bind-Value="formModel.DepartmentId">
 
                             <option value="0">
-                                Выбери подразделение
+                                Оберіть підрозділ
                             </option>
 
                             @foreach (var department in departments)
@@ -315,12 +342,12 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Должность *</label>
+                        <label>Посада *</label>
 
                         <InputSelect @bind-Value="formModel.PositionId">
 
                             <option value="0">
-                                Выбери должность
+                                Оберіть посаду
                             </option>
 
                             @foreach (var position in positions)
@@ -341,7 +368,7 @@
 
                             <InputCheckbox @bind-Value="formModel.IsActive" />
 
-                            <label>Сотрудник активен</label>
+                            <label>Працівник активний</label>
 
                         </div>
                     }
@@ -354,7 +381,7 @@
                             class="secondary-button"
                             @onclick="CloseModal"
                             disabled="@isSaving">
-                        Отмена
+                        Скасувати
                     </button>
 
                     <button type="submit"
@@ -362,10 +389,10 @@
                             disabled="@isSaving">
 
                         @(isSaving
-                            ? "Сохранение..."
+                            ? "Збереження..."
                             : isEditMode
-                                ? "Сохранить изменения"
-                                : "Создать сотрудника")
+                                ? "Зберегти зміни"
+                                : "Створити працівника")
 
                     </button>
 
@@ -386,15 +413,15 @@
 
         <div class="confirm-modal">
 
-            <h2>Удаление сотрудника</h2>
+            <h2>Видалення працівника</h2>
 
             <p>
-                Ты действительно хочешь удалить сотрудника
+                Ви дійсно бажаєте видалити працівника
                 <strong>@employeeToDelete.FullName</strong>?
             </p>
 
             <p class="warning-text">
-                Это действие нельзя отменить.
+                Цю дію неможливо скасувати.
             </p>
 
             @if (!string.IsNullOrWhiteSpace(deleteError))
@@ -409,13 +436,13 @@
                 <button class="secondary-button"
                         @onclick="CancelDelete"
                         disabled="@isDeleting">
-                    Отмена
+                    Скасувати
                 </button>
 
                 <button class="danger-button"
                         @onclick="DeleteEmployeeAsync"
                         disabled="@isDeleting">
-                    @(isDeleting ? "Удаление..." : "Удалить")
+                    @(isDeleting ? "Видалення..." : "Видалити")
                 </button>
 
             </div>
@@ -430,6 +457,7 @@
 
     // Data
     private PagedResponse<EmployeeResponse> employeesPage = new();
+    private EmployeeStatisticsResponse statistics = new();
 
     private List<DepartmentOption> departments = [];
     private List<PositionOption> positions = [];
@@ -456,6 +484,7 @@
     private bool isEditMode;
     private bool isSaving;
     private bool isDeleting;
+    private bool isStatisticsLoading;
 
     private long editingEmployeeId;
 
@@ -471,8 +500,26 @@
     {
         await LoadLookupsAsync();
         await LoadDataAsync();
+        await LoadStatisticsAsync();
     }
 
+    private async Task LoadStatisticsAsync()
+    {
+        isStatisticsLoading = true;
+
+        try
+        {
+            statistics = await EmployeesClient.GetStatisticsAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = GetErrorMessage(ex);
+        }
+        finally
+        {
+            isStatisticsLoading = false;
+        }
+    }
 
     // Load departments and positions once.
     private async Task LoadLookupsAsync()
@@ -790,19 +837,25 @@
             return httpException.StatusCode switch
             {
                 System.Net.HttpStatusCode.Conflict =>
-                    "Конфликт данных. Возможно, сотрудник с таким email уже существует.",
+                    "Конфлікт даних. Можливо, працівник із таким email уже існує.",
 
                 System.Net.HttpStatusCode.BadRequest =>
-                    "Сервер отклонил запрос. Проверь введённые данные.",
+                    "Сервер відхилив запит. Перевірте введені дані.",
 
                 System.Net.HttpStatusCode.NotFound =>
-                    "Запрашиваемая запись не найдена.",
+                    "Запитаний запис не знайдено.",
 
-                _ => httpException.Message
+                System.Net.HttpStatusCode.Unauthorized =>
+                    "Необхідно повторно увійти в систему.",
+
+                System.Net.HttpStatusCode.Forbidden =>
+                    "У вас недостатньо прав для виконання цієї дії.",
+
+                _ => "Не вдалося виконати операцію. Спробуйте пізніше."
             };
         }
 
-        return exception.Message;
+        return "Сталася помилка. Спробуйте пізніше.";
     }
 
 

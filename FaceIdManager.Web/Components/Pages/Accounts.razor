@@ -1,0 +1,605 @@
+@page "/accounts"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Accounts
+@using FaceIdManager.Web.DTOs.Employees
+
+@inject AccountsApiClient AccountsClient
+@inject RolesApiClient RolesClient
+@inject EmployeesApiClient EmployeesClient
+
+<PageTitle>Облікові записи | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Облікові записи</h1>
+            <p>Керування доступом користувачів до системи</p>
+        </div>
+
+        <button class="primary-button"
+                @onclick="OpenCreateModal">
+            + Додати обліковий запис
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+
+            <button class="alert-close"
+                    @onclick="() => errorMessage = null">
+                ×
+            </button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="employees-alert success-alert">
+            @successMessage
+        </div>
+    }
+
+    <div class="employees-statistics">
+
+        <div class="statistic-card">
+            <div class="statistic-label">Усього облікових записів</div>
+            <div class="statistic-value">@accounts.Count</div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Активні</div>
+            <div class="statistic-value">
+                @accounts.Count(account => account.IsActive)
+            </div>
+        </div>
+
+        <div class="statistic-card">
+            <div class="statistic-label">Неактивні</div>
+            <div class="statistic-value">
+                @accounts.Count(account => !account.IsActive)
+            </div>
+        </div>
+
+    </div>
+
+    <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Пошук за логіном або працівником..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <select class="filter-select" @bind="statusFilter">
+            <option value="all">Усі записи</option>
+            <option value="active">Активні</option>
+            <option value="inactive">Неактивні</option>
+        </select>
+
+        <button class="secondary-button"
+                @onclick="LoadDataAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+
+    </div>
+
+    <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                Завантаження облікових записів...
+            </div>
+        }
+        else if (FilteredAccounts.Count == 0)
+        {
+            <div class="employees-state">
+                <h3>Облікових записів не знайдено</h3>
+                <p>Змініть параметри пошуку або створіть новий обліковий запис.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Логін</th>
+                        <th>Працівник</th>
+                        <th>Роль</th>
+                        <th>Статус</th>
+                        <th>Дата створення</th>
+                        <th>Дії</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var account in FilteredAccounts)
+                    {
+                        <tr @key="account.Id">
+                            <td>@account.Username</td>
+                            <td>@GetEmployeeName(account.UserId)</td>
+                            <td>@account.RoleName</td>
+                            <td>
+                                <span class="status-badge @(account.IsActive ? "status-active" : "status-inactive")">
+                                    @(account.IsActive ? "Активна" : "Неактивна")
+                                </span>
+                            </td>
+                            <td>
+                                @account.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")
+                            </td>
+                            <td>
+                                <div class="employee-actions">
+                                    <button class="action-button edit-action"
+                                            title="Редагувати"
+                                            @onclick="() => OpenEditModal(account)">
+                                        ✎
+                                    </button>
+
+                                    <button class="action-button delete-action"
+                                            title="Видалити"
+                                            @onclick="() => OpenDeleteModal(account)">
+                                        ×
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+</div>
+
+@if (isCreateModalOpen)
+{
+    <div class="modal-overlay">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h2>Новий обліковий запис</h2>
+                <button class="modal-close"
+                        @onclick="CloseCreateModal"
+                        disabled="@isSaving">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="createRequest" OnValidSubmit="CreateAccountAsync">
+                <DataAnnotationsValidator />
+
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Працівник</label>
+                        <InputSelect class="form-control"
+                                     @bind-Value="createRequest.UserId">
+                            <option value="0">Оберіть працівника</option>
+                            @foreach (var employee in employees)
+                            {
+                                <option value="@employee.Id">
+                                    @employee.FullName
+                                </option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Роль</label>
+                        <InputSelect class="form-control"
+                                     @bind-Value="createRequest.RoleId">
+                            <option value="0">Оберіть роль</option>
+                            @foreach (var role in roles)
+                            {
+                                <option value="@role.Id">@role.Name</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Логин</label>
+                        <InputText class="form-control"
+                                   @bind-Value="createRequest.Username" />
+                        <ValidationMessage For="@(() => createRequest.Username)" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Пароль</label>
+                        <InputText class="form-control"
+                                   type="password"
+                                   @bind-Value="createRequest.Password" />
+                        <ValidationMessage For="@(() => createRequest.Password)" />
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseCreateModal"
+                            disabled="@isSaving">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Створення..." : "Створити")
+                    </button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@if (isEditModalOpen && selectedAccount is not null)
+{
+    <div class="modal-overlay">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h2>Редагування облікового запису</h2>
+                <button class="modal-close"
+                        @onclick="CloseEditModal"
+                        disabled="@isSaving">
+                    ×
+                </button>
+            </div>
+
+            <EditForm Model="updateRequest" OnValidSubmit="UpdateAccountAsync">
+                <DataAnnotationsValidator />
+
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Працівник</label>
+                        <input class="form-control"
+                               value="@GetEmployeeName(selectedAccount.UserId)"
+                               disabled />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Логин</label>
+                        <InputText class="form-control"
+                                   @bind-Value="updateRequest.Username" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Роль</label>
+                        <InputSelect class="form-control"
+                                     @bind-Value="updateRequest.RoleId">
+                            @foreach (var role in roles)
+                            {
+                                <option value="@role.Id">@role.Name</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Новий пароль</label>
+                        <InputText class="form-control"
+                                   type="password"
+                                   @bind-Value="updateRequest.Password" />
+                        <small>Залиште поле порожнім, щоб зберегти поточний пароль.</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label>
+                            <InputCheckbox @bind-Value="updateRequest.IsActive" />
+                            Обліковий запис активний
+                        </label>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="secondary-button"
+                            @onclick="CloseEditModal"
+                            disabled="@isSaving">
+                        Скасувати
+                    </button>
+
+                    <button type="submit"
+                            class="primary-button"
+                            disabled="@isSaving">
+                        @(isSaving ? "Збереження..." : "Зберегти")
+                    </button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@if (isDeleteModalOpen && accountToDelete is not null)
+{
+    <div class="modal-overlay">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h2>Видалення облікового запису</h2>
+                <button class="modal-close"
+                        @onclick="CloseDeleteModal"
+                        disabled="@isSaving">
+                    ×
+                </button>
+            </div>
+
+            <div class="modal-body">
+                <p>
+                    Ви справді хочете видалити обліковий запис
+                    <strong>@accountToDelete.Username</strong>?
+                </p>
+                <p class="text-muted">
+                    Цю дію неможливо скасувати.
+                </p>
+            </div>
+
+            <div class="modal-footer">
+                <button class="secondary-button"
+                        @onclick="CloseDeleteModal"
+                        disabled="@isSaving">
+                    Скасувати
+                </button>
+
+                <button class="danger-button"
+                        @onclick="DeleteAccountAsync"
+                        disabled="@isSaving">
+                    @(isSaving ? "Видалення..." : "Видалити")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<AccountResponse> accounts = [];
+    private List<RoleResponse> roles = [];
+    private List<EmployeeResponse> employees = [];
+
+    private string searchText = string.Empty;
+    private string statusFilter = "all";
+
+    private string? errorMessage;
+    private string? successMessage;
+
+    private bool isLoading = true;
+
+    private bool isSaving;
+
+    private bool isCreateModalOpen;
+
+    private CreateAccountRequest createRequest = new();
+
+    private bool isEditModalOpen;
+
+    private AccountResponse? selectedAccount;
+
+    private UpdateAccountRequest updateRequest = new();
+
+    private bool isDeleteModalOpen;
+
+    private AccountResponse? accountToDelete;
+
+    private List<AccountResponse> FilteredAccounts =>
+        accounts
+            .Where(account =>
+            {
+                var employeeName = GetEmployeeName(account.UserId);
+
+                var matchesSearch =
+                    string.IsNullOrWhiteSpace(searchText) ||
+                    account.Username.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                    employeeName.Contains(searchText, StringComparison.OrdinalIgnoreCase);
+
+                var matchesStatus =
+                    statusFilter == "all" ||
+                    (statusFilter == "active" && account.IsActive) ||
+                    (statusFilter == "inactive" && !account.IsActive);
+
+                return matchesSearch && matchesStatus;
+            })
+            .ToList();
+
+    private string GetEmployeeName(long userId)
+    {
+        var employee = employees.FirstOrDefault(e => e.Id == userId);
+
+        return employee?.FullName ?? $"Працівник №{userId}";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var accountsTask = AccountsClient.GetAccountsAsync();
+            var rolesTask = RolesClient.GetRolesAsync();
+
+            accounts = await accountsTask;
+            roles = await rolesTask;
+
+            employees.Clear();
+
+            var firstPage = await EmployeesClient.GetEmployeesAsync(
+                page: 1,
+                pageSize: 100);
+
+            employees.AddRange(firstPage.Items);
+
+            for (var page = 2; page <= firstPage.TotalPages; page++)
+            {
+                var response = await EmployeesClient.GetEmployeesAsync(
+                    page: page,
+                    pageSize: 100);
+
+                employees.AddRange(response.Items);
+            }
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити дані. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenCreateModal()
+    {
+        errorMessage = null;
+        createRequest = new CreateAccountRequest();
+        isCreateModalOpen = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        if (isSaving)
+            return;
+
+        isCreateModalOpen = false;
+        createRequest = new CreateAccountRequest();
+    }
+
+    private async Task CreateAccountAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await AccountsClient.CreateAccountAsync(createRequest);
+
+            isCreateModalOpen = false;
+            createRequest = new CreateAccountRequest();
+
+            await LoadDataAsync();
+
+            successMessage = "Обліковий запис успішно створено.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося створити обліковий запис. Перевірте введені дані та спробуйте ще раз.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenEditModal(AccountResponse account)
+    {
+        errorMessage = null;
+        selectedAccount = account;
+
+        updateRequest = new UpdateAccountRequest
+        {
+            Username = account.Username,
+            RoleId = account.RoleId,
+            IsActive = account.IsActive,
+            Password = null
+        };
+
+        isEditModalOpen = true;
+    }
+
+    private void CloseEditModal()
+    {
+        if (isSaving)
+            return;
+
+        isEditModalOpen = false;
+        selectedAccount = null;
+        updateRequest = new UpdateAccountRequest();
+    }
+
+    private async Task UpdateAccountAsync()
+    {
+        if (selectedAccount is null)
+            return;
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await AccountsClient.UpdateAccountAsync(
+                selectedAccount.Id,
+                updateRequest);
+
+            isEditModalOpen = false;
+            selectedAccount = null;
+            updateRequest = new UpdateAccountRequest();
+
+            await LoadDataAsync();
+
+            successMessage = "Обліковий запис успішно оновлено.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося оновити обліковий запис. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenDeleteModal(AccountResponse account)
+    {
+        errorMessage = null;
+        accountToDelete = account;
+        isDeleteModalOpen = true;
+    }
+
+    private void CloseDeleteModal()
+    {
+        if (isSaving)
+            return;
+
+        isDeleteModalOpen = false;
+        accountToDelete = null;
+    }
+
+    private async Task DeleteAccountAsync()
+    {
+        if (accountToDelete is null)
+            return;
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await AccountsClient.DeleteAccountAsync(accountToDelete.Id);
+
+            isDeleteModalOpen = false;
+            accountToDelete = null;
+
+            await LoadDataAsync();
+
+            successMessage = "Обліковий запис успішно видалено.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося видалити обліковий запис. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

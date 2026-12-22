@@ -1,5 +1,20 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+﻿@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+@code {
+    private static readonly ImportMapDefinition ThreeImportMap = new(
+        new Dictionary<string, string>
+        {
+            ["three"] = "./lib/three/three.module.js",
+            ["three/addons/"] = "./lib/three/addons/"
+        },
+        null,
+        null
+    );
+}
+
+<!DOCTYPE html>
+<html lang="uk">
 
 <head>
     <meta charset="utf-8" />
@@ -9,13 +24,13 @@
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["FaceIdManager.Web.styles.css"]" />
-    <ImportMap />
+    <ImportMap ImportMapDefinition="ThreeImportMap" />
     <link rel="icon" type="image/png" href="favicon.png" />
     <HeadOutlet />
 </head>
 
 <body>
-    <Routes />
+    <Routes @rendermode="Microsoft.AspNetCore.Components.Web.RenderMode.InteractiveServer" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>

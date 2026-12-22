@@ -1,0 +1,168 @@
+@page "/virtual-access"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Operator")]
+
+@using FaceIdManager.Web.DTOs.FaceRecognition
+@using FaceIdManager.Web.DTOs.AccessPoints
+@using FaceIdManager.Web.Services
+@using Microsoft.AspNetCore.Components.Forms
+
+@inject FaceRecognitionApiClient FaceRecognitionClient
+@inject AccessPointsApiClient AccessPointsClient
+
+<PageTitle>Віртуальний прохід</PageTitle>
+
+<h1>Віртуальний прохід</h1>
+<p class="text-muted">
+    Перевірка доступу працівника за допомогою розпізнавання обличчя.
+</p>
+
+@if (isLoading)
+{
+    <p>Завантаження точок доступу...</p>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5>Перевірка особи</h5>
+
+            <div class="mb-3">
+                <label class="form-label">Точка доступу</label>
+                <InputSelect class="form-select" @bind-Value="selectedAccessPointId">
+                    <option value="0">Оберіть точку доступу</option>
+                    @foreach (var point in accessPoints)
+                    {
+                        <option value="@point.Id">
+                            @point.Name — @point.BuildingName
+                        </option>
+                    }
+                </InputSelect>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Фотографія працівника</label>
+                <InputFile OnChange="OnFileSelected"
+                           accept="image/jpeg,image/png" />
+                @if (!string.IsNullOrWhiteSpace(fileName))
+                {
+                    <div class="form-text">Вибраний файл: @fileName</div>
+                }
+            </div>
+
+            <button class="btn btn-primary"
+                    @onclick="IdentifyAsync"
+                    disabled="@(isProcessing || selectedAccessPointId <= 0 || selectedFile is null)">
+                @(isProcessing ? "Розпізнавання..." : "Перевірити прохід")
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="alert alert-danger">@errorMessage</div>
+    }
+
+    @if (result is not null)
+    {
+        <div class="card">
+            <div class="card-body">
+                <h5>Результат перевірки</h5>
+
+                <h4 class="@(result.Status == "Confirmed" ? "text-success" : "text-danger")">
+                    @result.Message
+                </h4>
+
+                @if (result.IsRecognized)
+                {
+                    <p><strong>Працівник:</strong> @result.FullName</p>
+                    <p><strong>ID:</strong> @result.UserId</p>
+                    <p><strong>Подібність:</strong> @((result.Similarity * 100)?.ToString("F2"))%</p>
+                }
+                else
+                {
+                    <p>Особу не встановлено.</p>
+                }
+
+                <p><strong>Статус:</strong> @GetStatusDisplayName(result.Status)</p>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<AccessPointResponse> accessPoints = [];
+    private long selectedAccessPointId;
+    private IBrowserFile? selectedFile;
+    private string? fileName;
+    private IdentifyFaceResponse? result;
+    private string? errorMessage;
+    private bool isLoading = true;
+    private bool isProcessing;
+
+    private static string GetStatusDisplayName(string status)
+    {
+        return status switch
+        {
+            "Confirmed" => "Доступ підтверджено",
+            "AccessDenied" => "Доступ заборонено",
+            "NotFound" => "Особу не знайдено",
+            "ScanFailed" => "Помилка сканування",
+            "CameraUnavailable" => "Камера недоступна",
+            _ => "Невідомий статус"
+        };
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            accessPoints = (await AccessPointsClient.GetAccessPointsAsync())
+                .Where(x => x.IsActive)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити точки доступу. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnFileSelected(InputFileChangeEventArgs args)
+    {
+        selectedFile = args.File;
+        fileName = selectedFile.Name;
+        result = null;
+        errorMessage = null;
+    }
+
+    private async Task IdentifyAsync()
+    {
+        if (selectedFile is null || selectedAccessPointId <= 0)
+            return;
+
+        isProcessing = true;
+        errorMessage = null;
+        result = null;
+
+        try
+        {
+            await using var stream = selectedFile.OpenReadStream(5 * 1024 * 1024);
+
+            result = await FaceRecognitionClient.IdentifyAsync(
+                selectedAccessPointId,
+                stream,
+                selectedFile.Name);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося виконати перевірку проходу. Спробуйте ще раз.";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+}

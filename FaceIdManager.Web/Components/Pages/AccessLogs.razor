@@ -1,0 +1,301 @@
+@page "/access-logs"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.AccessLogs
+@using FaceIdManager.Web.DTOs.AccessPoints
+
+@inject AccessLogsApiClient AccessLogsClient
+@inject AccessPointsApiClient AccessPointsClient
+
+<PageTitle>Журнал доступу | FaceIdManager</PageTitle>
+
+<div class="employees-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Журнал доступу</h1>
+            <p>Історія подій розпізнавання та контролю доступу</p>
+        </div>
+
+        <button class="secondary-button"
+                @onclick="LoadDataAsync"
+                disabled="@isLoading">
+            Оновити
+        </button>
+    </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="employees-alert error-alert">
+            @errorMessage
+            <button class="alert-close"
+                    @onclick="() => errorMessage = null">×</button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="employees-alert">
+            @successMessage
+            <button class="alert-close"
+                    @onclick="() => successMessage = null">×</button>
+        </div>
+    }
+
+    <div class="employees-toolbar">
+
+        <div class="search-box">
+            <input type="text"
+                   placeholder="Пошук за працівником або точкою доступу..."
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <select class="filter-select" @bind="selectedAccessPointId">
+            <option value="">Усі точки доступу</option>
+            @foreach (var point in accessPoints)
+            {
+                <option value="@point.Id">@point.Name</option>
+            }
+        </select>
+
+        <select class="filter-select" @bind="selectedStatusId">
+            <option value="">Усі результати</option>
+            @foreach (var status in AvailableStatuses)
+            {
+                <option value="@status.Id">@status.Name</option>
+            }
+        </select>
+
+        <input class="filter-select"
+               type="date"
+               @bind="fromDate" />
+
+        <input class="filter-select"
+               type="date"
+               @bind="toDate" />
+
+        <button class="primary-button"
+                @onclick="ApplyFiltersAsync"
+                disabled="@isLoading">
+            Застосувати
+        </button>
+
+        <button class="secondary-button"
+                @onclick="ResetFiltersAsync"
+                disabled="@isLoading">
+            Скинути
+        </button>
+
+    </div>
+
+    <div class="employees-table-container">
+
+        @if (isLoading)
+        {
+            <div class="employees-state">
+                <p>Завантаження журналу доступу...</p>
+            </div>
+        }
+        else if (!FilteredAccessLogs.Any())
+        {
+            <div class="employees-state">
+                <h3>Записів не знайдено</h3>
+                <p>Змініть параметри фільтрації або скиньте фільтри.</p>
+            </div>
+        }
+        else
+        {
+            <table class="employees-table">
+                <thead>
+                    <tr>
+                        <th>Дата й час</th>
+                        <th>Працівник</th>
+                        <th>Точка доступу</th>
+                        <th>Результат</th>
+                        <th>Схожість</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var log in FilteredAccessLogs)
+                    {
+                        <tr @key="log.Id">
+                            <td>
+                                @log.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+                            </td>
+
+                            <td>
+                                <div class="employee-name">
+                                    @(log.UserName ?? "Невідомий користувач")
+                                </div>
+                                @if (log.UserId.HasValue)
+                                {
+                                    <small>ID: @log.UserId</small>
+                                }
+                            </td>
+
+                            <td>
+                                <div class="employee-name">
+                                    @log.AccessPointName
+                                </div>
+                                <small>ID: @log.AccessPointId</small>
+                            </td>
+
+                            <td>
+                                <span class="status-badge @GetStatusCssClass(log.StatusName)">
+                                    @GetStatusDisplayName(log.StatusName)
+                                </span>
+                            </td>
+
+                            <td>
+                                @(log.SimilarityScore?.ToString("0.000") ?? "—")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+    </div>
+
+</div>
+
+@code {
+    private List<AccessLogResponse> accessLogs = new();
+    private List<AccessPointResponse> accessPoints = new();
+
+    private bool isLoading = true;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private string searchText = string.Empty;
+
+    private long? selectedAccessPointId;
+    private short? selectedStatusId;
+
+    private DateTime? fromDate;
+    private DateTime? toDate;
+
+    private IEnumerable<(short Id, string Name)> AvailableStatuses =>
+        accessLogs
+            .Select(log => (log.StatusId, log.StatusName))
+            .Distinct()
+            .OrderBy(status => status.StatusId)
+            .Select(status => (status.StatusId, status.StatusName));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var logsTask = AccessLogsClient.GetAccessLogsAsync();
+            var pointsTask = AccessPointsClient.GetAccessPointsAsync();
+
+            await Task.WhenAll(logsTask, pointsTask);
+
+            accessLogs = await logsTask;
+            accessPoints = await pointsTask;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити журнал доступу. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            DateTime? from = fromDate.HasValue
+                ? DateTime.SpecifyKind(fromDate.Value.Date, DateTimeKind.Utc)
+                : null;
+
+            DateTime? to = toDate.HasValue
+                ? DateTime.SpecifyKind(
+                    toDate.Value.Date.AddDays(1).AddTicks(-1),
+                    DateTimeKind.Utc)
+                : null;
+
+            accessLogs = await AccessLogsClient.GetAccessLogsAsync(
+                accessPointId: selectedAccessPointId,
+                statusId: selectedStatusId,
+                from: from,
+                to: to);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося застосувати фільтри. Перевірте параметри та спробуйте ще раз.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        searchText = string.Empty;
+        selectedAccessPointId = null;
+        selectedStatusId = null;
+        fromDate = null;
+        toDate = null;
+
+        await LoadDataAsync();
+    }
+
+    private IEnumerable<AccessLogResponse> FilteredAccessLogs =>
+        accessLogs.Where(log =>
+            string.IsNullOrWhiteSpace(searchText)
+            || (log.UserName?.Contains(
+                    searchText,
+                    StringComparison.OrdinalIgnoreCase) ?? false)
+            || log.AccessPointName.Contains(
+                searchText,
+                StringComparison.OrdinalIgnoreCase)
+            || log.StatusName.Contains(
+                searchText,
+                StringComparison.OrdinalIgnoreCase));
+
+    private string GetStatusDisplayName(string statusName)
+    {
+        return statusName switch
+        {
+            "Confirmed" => "Доступ підтверджено",
+            "AccessDenied" => "Доступ заборонено",
+            "NotFound" => "Особу не знайдено",
+            "ScanFailed" => "Помилка сканування",
+            "CameraUnavailable" => "Камера недоступна",
+            _ => statusName
+        };
+    }
+
+    private string GetStatusCssClass(string statusName)
+    {
+        return statusName switch
+        {
+            "Confirmed" => "status-success",
+            "AccessDenied" => "status-danger",
+            "NotFound" => "status-warning",
+            "ScanFailed" => "status-warning",
+            "CameraUnavailable" => "status-warning",
+            _ => "status-neutral"
+        };
+    }
+}

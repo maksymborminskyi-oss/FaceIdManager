@@ -2,11 +2,13 @@ using FaceIdManager.Api.Data;
 using FaceIdManager.Api.DTOs.Dashboard;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
 
 namespace FaceIdManager.Api.Controllers;
 
 [ApiController]
 [Route("api/dashboard")]
+[Authorize(Policy = "AdminOrOperator")]
 public class DashboardController : ControllerBase
 {
     private readonly AppDbContext _dbContext;
@@ -47,6 +49,17 @@ public class DashboardController : ControllerBase
 
         var failedAttempts = todayAttempts - successfulAttempts;
 
+        var accessDeniedAttempts = await todayLogs
+            .CountAsync(a => a.Status.Name == "AccessDenied");
+
+        var notFoundAttempts = await todayLogs
+            .CountAsync(a => a.Status.Name == "NotFound");
+
+        var technicalErrors = await todayLogs
+            .CountAsync(a =>
+                a.Status.Name == "ScanFailed" ||
+                a.Status.Name == "CameraUnavailable");
+
         var recentLogs = await _dbContext.AccessLogs
             .AsNoTracking()
             .OrderByDescending(a => a.Timestamp)
@@ -78,6 +91,10 @@ public class DashboardController : ControllerBase
             TodayAccessAttempts = todayAttempts,
             TodaySuccessfulAttempts = successfulAttempts,
             TodayFailedAttempts = failedAttempts,
+
+            TodayAccessDeniedAttempts = accessDeniedAttempts,
+            TodayNotFoundAttempts = notFoundAttempts,
+            TodayTechnicalErrors = technicalErrors,
 
             RecentLogs = recentLogs
         };

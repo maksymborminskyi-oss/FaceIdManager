@@ -1,0 +1,291 @@
+@page "/access-permissions"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+
+@using FaceIdManager.Web.DTOs.AccessPermissions
+@using FaceIdManager.Web.DTOs.Employees
+@using FaceIdManager.Web.DTOs.AccessPoints
+@using FaceIdManager.Web.Services
+
+@inject AccessPermissionsApiClient PermissionsClient
+@inject EmployeesApiClient EmployeesClient
+@inject AccessPointsApiClient AccessPointsClient
+
+<PageTitle>Керування дозволами доступу</PageTitle>
+
+<h1>Керування дозволами доступу</h1>
+
+@if (isLoading)
+{
+    <p>Завантаження даних...</p>
+}
+else if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+else
+{
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="alert alert-success alert-dismissible">
+            @successMessage
+            <button type="button" class="btn-close"
+                    @onclick="() => successMessage = null">
+            </button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="alert alert-danger">
+            @errorMessage
+        </div>
+    }
+
+    <p>Усього дозволів: @permissions.Count</p>
+    <p>Активних працівників: @employees.Count</p>
+    <p>Активних точок доступу: @accessPoints.Count</p>
+
+    <div class="mb-3">
+        <button class="btn btn-primary"
+                @onclick="() => isCreateFormVisible = !isCreateFormVisible">
+            Надати дозвіл
+        </button>
+    </div>
+
+    @if (isCreateFormVisible)
+    {
+        <div class="card mb-4">
+            <div class="card-body">
+                <h5 class="card-title">Новий дозвіл</h5>
+
+                <EditForm Model="createModel" OnValidSubmit="CreatePermissionAsync">
+                    <div class="mb-3">
+                        <label class="form-label">Працівник</label>
+                        <InputSelect class="form-select" @bind-Value="createModel.UserId">
+                            <option value="0">Оберіть працівника</option>
+                            @foreach (var employee in employees)
+                            {
+                                <option value="@employee.Id">@employee.FullName</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Точка доступу</label>
+                        <InputSelect class="form-select" @bind-Value="createModel.AccessPointId">
+                            <option value="0">Оберіть точку доступу</option>
+                            @foreach (var point in accessPoints)
+                            {
+                                <option value="@point.Id">
+                                    @point.Name (@point.BuildingName)
+                                </option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Діє з</label>
+                        <InputDate class="form-control"
+                                @bind-Value="createModel.ValidFrom"
+                                Type="InputDateType.DateTimeLocal" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Діє до</label>
+                        <InputDate class="form-control"
+                                @bind-Value="createModel.ValidUntil"
+                                Type="InputDateType.DateTimeLocal" />
+                        <small class="text-muted">
+                            Залиште порожнім, якщо строк дії не обмежений.
+                        </small>
+                    </div>
+
+                    <button type="submit" class="btn btn-success">
+                        Зберегти
+                    </button>
+
+                    <button type="button" class="btn btn-secondary ms-2"
+                            @onclick="() => isCreateFormVisible = false">
+                        Скасувати
+                    </button>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    <div class="table-responsive mt-4">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Працівник</th>
+                    <th>Точка доступу</th>
+                    <th>Діє з</th>
+                    <th>Діє до</th>
+                    <th>Статус</th>
+                    <th>Дії</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (permissions.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="text-center">
+                            Дозволи поки не призначені.
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var permission in permissions)
+                    {
+                        <tr>
+                            <td>@permission.UserFullName</td>
+                            <td>@permission.AccessPointName</td>
+                            <td>@permission.ValidFrom.ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>
+                                @(permission.ValidUntil?.ToString("dd.MM.yyyy HH:mm") ?? "Без обмеження")
+                            </td>
+                            <td>
+                                @if (permission.IsActive)
+                                {
+                                    <span class="badge bg-success">Активний</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Відкликано</span>
+                                }
+                            </td>
+                            <td>
+                                @if (permission.IsActive)
+                                {
+                                    <button class="btn btn-sm btn-outline-danger"
+                                            @onclick="() => RevokePermissionAsync(permission.Id)">
+                                        Відкликати
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+
+
+@code {
+    private List<AccessPermissionResponse> permissions = [];
+    private List<EmployeeResponse> employees = [];
+    private List<AccessPointResponse> accessPoints = [];
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private bool isCreateFormVisible;
+    private string? successMessage;
+
+    private CreateAccessPermissionRequest createModel = new()
+    {
+        ValidFrom = DateTimeOffset.Now
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task RevokePermissionAsync(long permissionId)
+    {
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await PermissionsClient.RevokeAsync(permissionId);
+
+            successMessage = "Дозвіл успішно відкликано.";
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося відкликати дозвіл. Спробуйте пізніше.";
+        }
+    }
+
+    private async Task CreatePermissionAsync()
+    {
+        errorMessage = null;
+        successMessage = null;
+
+        if (createModel.UserId <= 0 || createModel.AccessPointId <= 0)
+        {
+            errorMessage = "Оберіть працівника и точку доступа.";
+            return;
+        }
+
+        if (createModel.ValidUntil.HasValue &&
+            createModel.ValidUntil.Value <= createModel.ValidFrom)
+        {
+            errorMessage = "Дата завершення має бути пізнішою за дату початку.";
+            return;
+        }
+
+        try
+        {
+            await PermissionsClient.CreateAsync(createModel);
+
+            successMessage = "Дозвіл успішно надано.";
+            isCreateFormVisible = false;
+
+            createModel = new CreateAccessPermissionRequest
+            {
+                ValidFrom = DateTimeOffset.Now
+            };
+
+            await LoadDataAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося надати дозвіл. Перевірте введені дані та спробуйте ще раз.";
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var permissionsTask = PermissionsClient.GetAllAsync();
+            var employeesTask = EmployeesClient.GetAllActiveEmployeesAsync();
+            var accessPointsTask = AccessPointsClient.GetAccessPointsAsync();
+
+            await Task.WhenAll(
+                permissionsTask,
+                employeesTask,
+                accessPointsTask);
+
+            permissions = await permissionsTask;
+            employees = await employeesTask;
+
+            accessPoints = (await accessPointsTask)
+                .Where(point => point.IsActive)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося завантажити дані. Спробуйте оновити сторінку.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

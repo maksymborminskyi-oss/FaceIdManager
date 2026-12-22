@@ -1,13 +1,14 @@
-﻿@page "/counter"
+@page "/counter"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode InteractiveServer
 
-<PageTitle>Counter</PageTitle>
+<PageTitle>Лічильник</PageTitle>
 
-<h1>Counter</h1>
+<h1>Лічильник</h1>
 
-<p role="status">Current count: @currentCount</p>
+<p role="status">Поточне значення: @currentCount</p>
 
-<button class="btn btn-primary" @onclick="IncrementCount">Click me</button>
+<button class="btn btn-primary" @onclick="IncrementCount">Збільшити</button>
 
 @code {
     private int currentCount = 0;

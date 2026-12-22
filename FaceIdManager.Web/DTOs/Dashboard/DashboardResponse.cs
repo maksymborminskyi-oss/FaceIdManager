@@ -13,6 +13,10 @@ public class DashboardResponse
     public int TodaySuccessfulAttempts { get; set; }
     public int TodayFailedAttempts { get; set; }
 
+    public int TodayAccessDeniedAttempts { get; set; }
+    public int TodayNotFoundAttempts { get; set; }
+    public int TodayTechnicalErrors { get; set; }
+
     public List<RecentAccessLogResponse> RecentLogs { get; set; } = [];
 }
 

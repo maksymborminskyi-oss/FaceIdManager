@@ -1,0 +1,896 @@
+@page "/buildings/{Id:long}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+@using Microsoft.AspNetCore.Components.Forms
+
+@using FaceIdManager.Web.Services
+@using FaceIdManager.Web.DTOs.Buildings
+@using FaceIdManager.Web.DTOs.AccessControl
+
+@inject BuildingsApiClient BuildingsClient
+@inject AccessControlApiClient AccessControlClient
+@inject IJSRuntime JS
+
+<PageTitle>@(building?.Name ?? "Будівля") | FaceIdManager</PageTitle>
+
+<div class="building-details-page">
+
+    @if (isLoading)
+    {
+        <div class="building-state">
+            <div class="building-state-indicator"></div>
+            <h2>Завантаження будівлі</h2>
+            <p>Отримання моделі та інформації про точки доступу...</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="building-state building-state-error">
+            <h2>Не вдалося завантажити будівлю</h2>
+            <p>@errorMessage</p>
+            <button class="secondary-button" @onclick="LoadBuildingAsync">
+                Повторити
+            </button>
+        </div>
+    }
+    else if (building is not null)
+    {
+        <div class="page-heading building-page-heading">
+            <div>
+                <div class="building-breadcrumb">
+                    <a href="/buildings">Будівлі</a>
+                    <span>/</span>
+                    <span>@building.Code</span>
+                </div>
+
+                <h1>@building.Name</h1>
+                <p>@building.Location</p>
+            </div>
+
+            <div class="building-header-status">
+                <span class="building-status-dot @(building.IsActive ? "is-active" : "is-inactive")"></span>
+                @(building.IsActive ? "Активна" : "Неактивна")
+            </div>
+                </div>
+
+        <section class="building-model-upload">
+            <div class="building-model-upload-heading">
+                <div>
+                    <h2>Керування 3D-моделлю</h2>
+                    <p>
+                        Завантажте GLB-модель будівлі для автоматичного
+                        виявлення точок доступу.
+                    </p>
+                </div>
+            </div>
+
+            <div class="building-model-upload-controls">
+                <InputFile OnChange="OnModelFileSelected"
+                           accept=".glb"
+                           disabled="@(isUploading || isAnalyzing || isConfirming)" />
+
+                @if (selectedModelFile is not null)
+                {
+                    <span>
+                        @selectedModelFile.Name
+                        (@(selectedModelFile.Size / 1024.0 / 1024.0):F2 МБ)
+                    </span>
+                }
+
+                <button class="primary-button"
+                        @onclick="UploadModelAsync"
+                        disabled="@(selectedModelFile is null || isUploading || isAnalyzing || isConfirming)">
+                    @(isUploading ? "Завантаження..." : "Завантажити модель")
+                </button>
+
+                @if (!string.IsNullOrWhiteSpace(uploadedFileName))
+                {
+                    <button class="secondary-button"
+                            @onclick="AnalyzeModelAsync"
+                            disabled="@(isUploading || isAnalyzing || isConfirming)">
+                        @(isAnalyzing ? "Аналіз..." : "Перевірити модель")
+                    </button>
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(uploadError))
+            {
+                <div class="building-upload-error">
+                    @uploadError
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(uploadSuccess))
+            {
+                <div class="building-upload-success">
+                    @uploadSuccess
+                </div>
+            }
+        </section>
+
+                @if (modelAnalysis is not null)
+        {
+            <section class="building-model-analysis">
+                <div class="building-model-analysis-heading">
+                    <div>
+                        <h2>Результати аналізу моделі</h2>
+                        <p>
+                            Будівля: @modelAnalysis.Analysis.BuildingCode
+                            · Версія схеми: @modelAnalysis.Analysis.SchemaVersion
+                        </p>
+                    </div>
+
+                    <span class="@(modelAnalysis.Analysis.IsValid
+                        ? "analysis-valid"
+                        : "analysis-invalid")">
+                        @(modelAnalysis.Analysis.IsValid
+                            ? "Модель коректна"
+                            : "Виявлено помилки")
+                    </span>
+                </div>
+
+                @if (modelAnalysis.Analysis.Errors.Count > 0)
+                {
+                    <div class="building-upload-error">
+                        <h3>Помилки</h3>
+                        <ul>
+                            @foreach (var error in modelAnalysis.Analysis.Errors)
+                            {
+                                <li>@error</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                @if (modelAnalysis.Analysis.Warnings.Count > 0)
+                {
+                    <div class="building-analysis-warnings">
+                        <h3>Попередження</h3>
+                        <ul>
+                            @foreach (var warning in modelAnalysis.Analysis.Warnings)
+                            {
+                                <li>@warning</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                <h3>
+                    Знайдені точки доступу
+                    (@modelAnalysis.Analysis.AccessPoints.Count)
+                </h3>
+
+                @if (modelAnalysis.Analysis.AccessPoints.Count > 0)
+                {
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Код</th>
+                                    <th>Назва</th>
+                                    <th>Вузол моделі</th>
+                                    <th>Поверх</th>
+                                    <th>Активність</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var point in modelAnalysis.Analysis.AccessPoints)
+                                {
+                                    <tr>
+                                        <td>@point.Code</td>
+                                        <td>@point.Name</td>
+                                        <td>@point.NodeName</td>
+                                        <td>@point.FloorNumber</td>
+                                        <td>@(point.IsEnabled ? "Увімкнена" : "Вимкнена")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else
+                {
+                    <p>Точки доступу в моделі не виявлено.</p>
+                }
+
+                @if (modelAnalysis.Analysis.IsValid)
+                {
+                    <div class="building-model-confirm">
+                        <p>
+                            Після підтвердження модель стане активною,
+                            а точки доступу буде синхронізовано з базою даних.
+                        </p>
+
+                        <button class="primary-button"
+                                @onclick="ConfirmModelAsync"
+                                disabled="@(isUploading || isAnalyzing || isConfirming)">
+                            @(isConfirming
+                                ? "Підтвердження..."
+                                : "Підтвердити й активувати модель")
+                        </button>
+                    </div>
+                }
+            </section>
+        }
+
+        @if (building.ActiveModel is null)
+        {
+            <div class="building-no-model">
+                <h2>3D-модель відсутня</h2>
+                <p>Для цієї будівлі ще не завантажено активну GLB-модель.</p>
+            </div>
+        }
+        else
+        {
+            <div class="building-workspace">
+
+                <section class="building-viewer-panel">
+                    <div class="building-viewer-heading">
+                        <div>
+                            <h2>3D-модель будівлі</h2>
+                            <p>Віртуальна візуалізація системи контролю доступу</p>
+                        </div>
+
+                        <span class="viewer-live-indicator">
+                            <span></span>
+                            Модель завантажена
+                        </span>
+                    </div>
+
+                    <div class="building-viewer-container"
+                         @ref="viewerContainer">
+                        @if (!isViewerReady)
+                        {
+                            <div class="viewer-loading">
+                                <div class="building-state-indicator"></div>
+                                <span>Завантаження 3D-моделі...</span>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="building-viewer-footer">
+                        <span>ЛКМ — обертання</span>
+                        <span>Коліщатко миші — масштабування</span>
+                        <span>ПКМ — переміщення</span>
+                    </div>
+                </section>
+
+                <aside class="building-sidebar">
+
+                    <section class="building-info-section">
+                        <div class="building-section-heading">
+                            <h2>Інформація</h2>
+                        </div>
+
+                        <div class="building-info-row">
+                            <span>Код будівлі</span>
+                            <strong>@building.Code</strong>
+                        </div>
+
+                        <div class="building-info-row">
+                            <span>Точок доступу</span>
+                            <strong>@building.AccessPoints.Count</strong>
+                        </div>
+
+                        <div class="building-info-row">
+                            <span>3D-модель</span>
+                            <strong>GLB</strong>
+                        </div>
+
+                        <div class="building-info-row">
+                            <span>Завантажено</span>
+                            <strong>@building.ActiveModel.UploadedAt.ToLocalTime().ToString("dd.MM.yyyy")</strong>
+                        </div>
+                    </section>
+
+                    <section class="building-access-section">
+                        <div class="building-section-heading">
+                            <div>
+                                <h2>Точки доступу</h2>
+                                <p>@building.AccessPoints.Count точок у будівлі</p>
+                            </div>
+                        </div>
+
+                        @if (building.AccessPoints.Count == 0)
+                        {
+                            <div class="building-empty-points">
+                                Точки доступу не зареєстровані.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="building-access-list">
+                                @foreach (var point in building.AccessPoints)
+                                {
+                                    var doorState = GetDoorState(point.Id);
+
+                                    <button @key="point.Id"
+                                            type="button"
+                                            class="building-access-item @(selectedAccessPointId == point.Id ? "selected" : "")"
+                                            @onclick="() => SelectAccessPointAsync(point.Id)">
+
+                                        <span class="access-point-indicator @GetDoorStateClass(doorState, point.IsActive)"></span>
+
+                                        <span class="access-point-content">
+                                            <strong>@point.Name</strong>
+                                            <small>
+                                                @(string.IsNullOrWhiteSpace(point.Code) ? $"ID: {point.Id}" : point.Code)
+                                                · Поверх @point.FloorNumber
+                                            </small>
+                                        </span>
+
+                                        <span class="access-point-state">
+                                            @GetDoorStateLabel(doorState, point.IsActive)
+                                        </span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </section>
+
+                    @if (SelectedAccessPoint is not null)
+                    {
+                        <section class="building-selected-point">
+                            <div class="building-section-heading">
+                                <h2>Вибрана точка</h2>
+                            </div>
+
+                            <h3>@SelectedAccessPoint.Name</h3>
+
+                            <div class="building-info-row">
+                                <span>Код</span>
+                                <strong>@(SelectedAccessPoint.Code ?? "—")</strong>
+                            </div>
+
+                            <div class="building-info-row">
+                                <span>Розташування</span>
+                                <strong>@SelectedAccessPoint.Location</strong>
+                            </div>
+
+                            <div class="building-info-row">
+                                <span>Прив’язка до моделі</span>
+                                <strong>@(SelectedAccessPoint.IsMappedToModel ? "Так" : "Ні")</strong>
+                            </div>
+
+                            <div class="building-info-row">
+                                <span>Стан дверей</span>
+                                <strong>@GetDoorStateLabel(GetDoorState(SelectedAccessPoint.Id), SelectedAccessPoint.IsActive)</strong>
+                            </div>
+                        </section>
+                    }
+
+                </aside>
+            </div>
+
+            <div class="building-model-meta">
+                <span>Файл моделі</span>
+                <code>@building.ActiveModel.FileName</code>
+                <span class="model-meta-separator">·</span>
+                <span>Хеш: @building.ActiveModel.FileHash[..Math.Min(12, building.ActiveModel.FileHash.Length)]…</span>
+            </div>
+
+            <div class="building-model-actions">
+                <button type="button"
+                        class="danger-button"
+                        @onclick="() => showDeleteModelConfirmation = true">
+                    Видалити 3D-модель
+                </button>
+            </div>
+        }
+    }
+</div>
+
+@if (showDeleteModelConfirmation && building?.ActiveModel is not null)
+{
+    <div class="modal-backdrop">
+        <div class="confirm-modal">
+            <h2>Видалення 3D-моделі</h2>
+
+            <p>
+                Ви справді хочете видалити модель
+                <strong>@building.ActiveModel.FileName</strong>?
+            </p>
+
+            <p class="warning-text">
+                Запис моделі та GLB-файл буде видалено.
+                Прив’язки точок доступу до вузлів цієї моделі буде скинуто.
+                Самі точки доступу, дозволи та журнали буде збережено.
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(deleteModelError))
+            {
+                <div class="employees-alert error-alert">
+                    @deleteModelError
+                </div>
+            }
+
+            <div class="modal-footer">
+                <button type="button"
+                        class="secondary-button"
+                        @onclick="() => showDeleteModelConfirmation = false"
+                        disabled="@isDeletingModel">
+                    Скасувати
+                </button>
+
+                <button type="button"
+                        class="danger-button"
+                        @onclick="DeleteModelAsync"
+                        disabled="@isDeletingModel">
+                    @(isDeletingModel ? "Видалення..." : "Видалити модель")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private BuildingDetailsResponse? building;
+    private List<DoorStatusResponse> doorStates = [];
+
+    private ElementReference viewerContainer;
+    private IJSObjectReference? viewerModule;
+    private DotNetObjectReference<BuildingDetails>? dotNetReference;
+
+    private CancellationTokenSource? refreshCancellation;
+
+    private long? selectedAccessPointId;
+
+    private bool isLoading = true;
+    private bool isViewerReady;
+    private bool isViewerInitializing;
+    private bool isDisposed;
+
+    private string? errorMessage;
+
+    private IBrowserFile? selectedModelFile;
+
+    private string? uploadedFileName;
+
+    private AnalyzeBuildingModelResponse? modelAnalysis;
+
+    private ConfirmBuildingModelResponse? confirmationResult;
+
+    private string? uploadError;
+    private string? uploadSuccess;
+
+    private bool isUploading;
+    private bool isAnalyzing;
+    private bool isConfirming;
+
+    private bool showDeleteModelConfirmation;
+    private bool isDeletingModel;
+    private string? deleteModelError;
+
+    private BuildingAccessPointInfo? SelectedAccessPoint =>
+        building?.AccessPoints.FirstOrDefault(
+            point => point.Id == selectedAccessPointId);
+
+        private void OnModelFileSelected(InputFileChangeEventArgs args)
+    {
+        selectedModelFile = args.File;
+
+        uploadedFileName = null;
+        modelAnalysis = null;
+        confirmationResult = null;
+
+        uploadError = null;
+        uploadSuccess = null;
+
+        if (!selectedModelFile.Name.EndsWith(
+                ".glb",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            uploadError = "Підтримуються лише файли формату .glb.";
+            selectedModelFile = null;
+            return;
+        }
+
+        const long maxFileSize = 100 * 1024 * 1024;
+
+        if (selectedModelFile.Size > maxFileSize)
+        {
+            uploadError = "Розмір GLB-файлу не повинен перевищувати 100 МБ.";
+            selectedModelFile = null;
+        }
+    }
+
+    private async Task UploadModelAsync()
+    {
+        if (selectedModelFile is null || isUploading)
+        {
+            return;
+        }
+
+        isUploading = true;
+        uploadError = null;
+        uploadSuccess = null;
+
+        try
+        {
+            const long maxFileSize = 100 * 1024 * 1024;
+
+            await using var stream = selectedModelFile.OpenReadStream(
+                maxFileSize);
+
+            var result = await BuildingsClient.UploadModelAsync(
+                Id,
+                stream,
+                selectedModelFile.Name);
+
+            uploadedFileName = result.FileName;
+
+            uploadSuccess =
+                $"Файл успішно завантажено. Розмір: {result.FileSizeBytes:N0} байт.";
+        }
+        catch (Exception)
+        {
+            uploadError = "Не вдалося завантажити 3D-модель. Перевірте файл і спробуйте ще раз.";
+        }
+        finally
+        {
+            isUploading = false;
+        }
+    }
+
+        private async Task AnalyzeModelAsync()
+    {
+        if (string.IsNullOrWhiteSpace(uploadedFileName) || isAnalyzing)
+        {
+            return;
+        }
+
+        isAnalyzing = true;
+        uploadError = null;
+        uploadSuccess = null;
+        modelAnalysis = null;
+        confirmationResult = null;
+
+        try
+        {
+            modelAnalysis = await BuildingsClient.AnalyzeModelAsync(
+                Id,
+                uploadedFileName);
+
+            uploadSuccess = modelAnalysis.Analysis.IsValid
+                ? "Модель успішно перевірено. Можна переходити до підтвердження."
+                : "Аналіз завершено, але виявлено помилки. Підтвердження недоступне.";
+        }
+        catch (Exception)
+        {
+            uploadError = "Не вдалося проаналізувати 3D-модель. Спробуйте ще раз.";
+        }
+        finally
+        {
+            isAnalyzing = false;
+        }
+    }
+
+        private async Task ConfirmModelAsync()
+    {
+        if (modelAnalysis?.Analysis.IsValid != true ||
+            string.IsNullOrWhiteSpace(uploadedFileName) ||
+            isConfirming)
+        {
+            return;
+        }
+
+        isConfirming = true;
+        uploadError = null;
+        uploadSuccess = null;
+
+        try
+        {
+            confirmationResult = await BuildingsClient.ConfirmModelAsync(
+                Id,
+                uploadedFileName);
+
+            uploadSuccess =
+                $"Модель активовано. " +
+                $"Створено точок доступу: {confirmationResult.CreatedAccessPoints}. " +
+                $"Оновлено: {confirmationResult.UpdatedAccessPoints}.";
+
+            // Завантажуємо оновлені дані будівлі.
+            await LoadBuildingAsync();
+
+            // Сбрасываем состояние предыдущей загрузки.
+            selectedModelFile = null;
+            uploadedFileName = null;
+            modelAnalysis = null;
+        }
+        catch (Exception)
+        {
+            uploadError = "Не вдалося підтвердити 3D-модель. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isConfirming = false;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadBuildingAsync();
+    }
+
+    private async Task LoadBuildingAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        isViewerReady = false;
+
+        try
+        {
+            building = await BuildingsClient.GetBuildingAsync(Id);
+
+            selectedAccessPointId = building.AccessPoints.FirstOrDefault()?.Id;
+
+            await LoadDoorStatesAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося виконати операцію. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DeleteModelAsync()
+    {
+        if (building?.ActiveModel is null)
+        {
+            return;
+        }
+
+        isDeletingModel = true;
+        deleteModelError = null;
+
+        try
+        {
+            // Останавливаем периодическое обновление состояний дверей.
+            refreshCancellation?.Cancel();
+            refreshCancellation?.Dispose();
+            refreshCancellation = null;
+
+            // Освобождаем ресурсы 3D-просмотрщика.
+            if (isViewerReady && viewerModule is not null)
+            {
+                await viewerModule.InvokeVoidAsync(
+                    "dispose",
+                    viewerContainer);
+            }
+
+            isViewerReady = false;
+
+            // Удаляем запись модели и GLB-файл через API.
+            await BuildingsClient.DeleteBuildingModelAsync(
+                building.Id,
+                building.ActiveModel.Id);
+
+            showDeleteModelConfirmation = false;
+
+            // Завантажуємо оновлені дані будівлі.
+            await LoadBuildingAsync();
+        }
+        catch (Exception)
+        {
+            deleteModelError = "Не вдалося видалити модель будівлі. Спробуйте пізніше.";
+        }
+        finally
+        {
+            isDeletingModel = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (building?.ActiveModel is null ||
+            isViewerReady ||
+            isViewerInitializing ||
+            isLoading ||
+            !string.IsNullOrWhiteSpace(errorMessage) ||
+            isDisposed)
+        {
+            return;
+        }
+
+        isViewerInitializing = true;
+
+        try
+        {
+            viewerModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./js/buildings/building-viewer.js");
+
+            if (isDisposed)
+            {
+                return;
+            }
+
+            dotNetReference ??= DotNetObjectReference.Create(this);
+
+            var modelUrl = BuildingsClient.GetActiveModelUrl(building.Id);
+
+            await viewerModule.InvokeVoidAsync(
+                "initialize",
+                viewerContainer,
+                modelUrl,
+                building.AccessPoints,
+                dotNetReference);
+
+            await viewerModule.InvokeVoidAsync(
+                "updateDoorStates",
+                viewerContainer,
+                doorStates);
+
+            isViewerReady = true;
+
+            StateHasChanged();
+
+            StartDoorStateRefresh();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Не вдалося відкрити 3D-перегляд будівлі. Спробуйте оновити сторінку.";
+
+            StateHasChanged();
+        }
+        finally
+        {
+            isViewerInitializing = false;
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnAccessPointSelected(long accessPointId)
+    {
+        selectedAccessPointId = accessPointId;
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SelectAccessPointAsync(long accessPointId)
+    {
+        selectedAccessPointId = accessPointId;
+
+        if (viewerModule is not null && isViewerReady)
+        {
+            await viewerModule.InvokeVoidAsync(
+                "selectAccessPoint",
+                viewerContainer,
+                accessPointId);
+        }
+    }
+
+    private async Task LoadDoorStatesAsync()
+    {
+        doorStates = await AccessControlClient.GetDoorStatesAsync();
+    }
+
+    private void StartDoorStateRefresh()
+    {
+        refreshCancellation?.Cancel();
+        refreshCancellation?.Dispose();
+
+        refreshCancellation = new CancellationTokenSource();
+
+        _ = RefreshDoorStatesPeriodicallyAsync(refreshCancellation.Token);
+    }
+
+    private async Task RefreshDoorStatesPeriodicallyAsync(
+        CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var updatedStates = await AccessControlClient.GetDoorStatesAsync(
+                    cancellationToken);
+
+                if (isDisposed)
+                {
+                    return;
+                }
+
+                doorStates = updatedStates;
+
+                if (viewerModule is not null && isViewerReady)
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        await viewerModule.InvokeVoidAsync(
+                            "updateDoorStates",
+                            viewerContainer,
+                            doorStates);
+
+                        StateHasChanged();
+                    });
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ожидаемая остановка обновления.
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(
+                $"Door state refresh failed: {exception.Message}");
+        }
+    }
+
+    private string GetDoorState(long accessPointId)
+    {
+        return doorStates.FirstOrDefault(
+            state => state.AccessPointId == accessPointId)?.DoorState ?? "Closed";
+    }
+
+    private static string GetDoorStateLabel(string state, bool isActive)
+    {
+        if (!isActive)
+        {
+            return "Неактивна";
+        }
+
+        return state switch
+        {
+            "Closed" => "Зачинена",
+            "Opening" => "Відчиняється",
+            "Open" => "Відчинена",
+            "Closing" => "Зачиняється",
+            "Locked" => "Заблокована",
+            "Error" => "Помилка",
+            _ => "Невідомо"
+        };
+    }
+
+    private static string GetDoorStateClass(string state, bool isActive)
+    {
+        if (!isActive)
+        {
+            return "state-inactive";
+        }
+
+        return state switch
+        {
+            "Open" => "state-open",
+            "Opening" or "Closing" => "state-transition",
+            "Locked" or "Error" => "state-error",
+            _ => "state-closed"
+        };
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        isDisposed = true;
+
+        refreshCancellation?.Cancel();
+        refreshCancellation?.Dispose();
+
+        if (viewerModule is not null)
+        {
+            try
+            {
+                await viewerModule.InvokeVoidAsync(
+                    "dispose",
+                    viewerContainer);
+
+                await viewerModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Браузер уже отключился.
+            }
+        }
+
+        dotNetReference?.Dispose();
+    }
+}

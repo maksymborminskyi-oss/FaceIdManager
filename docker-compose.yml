@@ -1,0 +1,104 @@
+services:
+
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: faceid-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - faceid-network
+
+  python:
+    build:
+      context: ./FaceIdManager.Python
+      dockerfile: Dockerfile
+    container_name: faceid-python
+    restart: unless-stopped
+    volumes:
+      - insightface_models:/root/.insightface
+    expose:
+      - "8000"
+    networks:
+      - faceid-network
+
+  api:
+    build:
+      context: .
+      dockerfile: FaceIdManager.Api/Dockerfile
+    container_name: faceid-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: 8080
+
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+
+      Jwt__SecretKey: ${JWT_SECRET_KEY}
+      Jwt__Issuer: FaceIdManager.Api
+      Jwt__Audience: FaceIdManager.Web
+      Jwt__ExpirationMinutes: 60
+
+      BootstrapAdmin__Username: ${BOOTSTRAP_ADMIN_USERNAME}
+      BootstrapAdmin__Email: ${BOOTSTRAP_ADMIN_EMAIL}
+      BootstrapAdmin__Password: ${BOOTSTRAP_ADMIN_PASSWORD}
+      BootstrapAdmin__FirstName: ${BOOTSTRAP_ADMIN_FIRST_NAME}
+      BootstrapAdmin__LastName: ${BOOTSTRAP_ADMIN_LAST_NAME}
+
+      PythonService__BaseUrl: "http://python:8000/"
+
+      BuildingModels__StoragePath: "/app/Storage/BuildingModels/Pending"
+      BuildingModels__MaxFileSizeBytes: 104857600
+    ports:
+      - "${API_PORT}:8080"
+    volumes:
+      - api_faces:/app/Storage/Faces
+      - api_building_models:/app/Storage/BuildingModels
+      - api_data_protection:/root/.aspnet/DataProtection-Keys
+    depends_on:
+      db:
+        condition: service_healthy
+      python:
+        condition: service_started
+    networks:
+      - faceid-network
+
+  web:
+    build:
+      context: .
+      dockerfile: FaceIdManager.Web/Dockerfile
+    container_name: faceid-web
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: 8080
+      ApiSettings__BaseUrl: "http://api:8080/"
+    ports:
+      - "${WEB_PORT}:8080"
+    volumes:
+      - web_data_protection:/root/.aspnet/DataProtection-Keys
+    depends_on:
+      - api
+    networks:
+      - faceid-network
+
+volumes:
+  postgres_data:
+  insightface_models:
+  api_faces:
+  api_building_models:
+  api_data_protection:
+  web_data_protection:
+networks:
+  faceid-network:
+    driver: bridge

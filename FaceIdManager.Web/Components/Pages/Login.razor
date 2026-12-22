@@ -1,0 +1,80 @@
+@page "/login"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+
+<PageTitle>Вхід | FaceIdManager</PageTitle>
+
+<div class="container mt-5" style="max-width: 420px;">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            <h2 class="text-center mb-4">FaceIdManager</h2>
+            <h5 class="text-center mb-4">Вхід до системи</h5>
+
+            @if (Registered == "1")
+            {
+                <div class="alert alert-success">
+                    Реєстрацію успішно завершено! Тепер ви можете увійти до системи.
+                </div>
+            }
+
+            @if (Error == "1")
+            {
+                <div class="alert alert-danger">
+                    Неправильне ім’я користувача або пароль.
+                </div>
+            }
+            else if (Error == "2")
+            {
+                <div class="alert alert-danger">
+                    Обліковий запис неактивний.
+                </div>
+            }
+
+            <form method="post" action="/auth/login">
+                <AntiforgeryToken />
+
+                <div class="mb-3">
+                    <label for="username" class="form-label">
+                        Ім’я користувача
+                    </label>
+                    <input id="username"
+                           name="Username"
+                           class="form-control"
+                           autocomplete="username"
+                           required
+                           maxlength="100" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="password" class="form-label">
+                        Пароль
+                    </label>
+                    <input id="password"
+                           name="Password"
+                           type="password"
+                           class="form-control"
+                           autocomplete="current-password"
+                           required
+                           maxlength="100" />
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100">
+                    Увійти
+                </button>
+            </form>
+             <div class="text-center mt-4">
+                <span class="text-muted">Ще не маєте облікового запису?</span>
+                <a href="/register" class="text-decoration-none fw-semibold">
+                    Зареєструватися
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    [SupplyParameterFromQuery(Name = "registered")]
+    public string? Registered { get; set; }
+}

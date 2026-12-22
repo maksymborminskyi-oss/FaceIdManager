@@ -25,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<AccessLogStatus> AccessLogStatuses => Set<AccessLogStatus>();
     public DbSet<AccessLog> AccessLogs => Set<AccessLog>();
     public DbSet<AccessPermission> AccessPermissions => Set<AccessPermission>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -479,58 +480,58 @@ public class AppDbContext : DbContext
                 .IsRequired();
         });
 
-	 // AccessPermission
-	modelBuilder.Entity<AccessPermission>(entity =>
-	{
-	    entity.ToTable("access_permission");
+        // AccessPermission
+        modelBuilder.Entity<AccessPermission>(entity =>
+        {
+            entity.ToTable("access_permission");
 
-	    entity.HasKey(e => e.Id);
+            entity.HasKey(e => e.Id);
 
-	    entity.Property(e => e.Id)
-	        .HasColumnName("id")
-	        .UseIdentityByDefaultColumn();
+            entity.Property(e => e.Id)
+                .HasColumnName("id")
+                .UseIdentityByDefaultColumn();
 
-	    entity.Property(e => e.UserId)
-	        .HasColumnName("user_id")
-	        .IsRequired();
+            entity.Property(e => e.UserId)
+                .HasColumnName("user_id")
+                .IsRequired();
 
-	    entity.Property(e => e.AccessPointId)
-	        .HasColumnName("access_point_id")
-	        .IsRequired();
+            entity.Property(e => e.AccessPointId)
+                .HasColumnName("access_point_id")
+                .IsRequired();
 
-	    entity.Property(e => e.ValidFrom)
-	        .HasColumnName("valid_from")
-	        .HasColumnType("timestamp with time zone")
-	        .IsRequired();
+            entity.Property(e => e.ValidFrom)
+                .HasColumnName("valid_from")
+                .HasColumnType("timestamp with time zone")
+                .IsRequired();
 
-	    entity.Property(e => e.ValidUntil)
-	        .HasColumnName("valid_until")
-	        .HasColumnType("timestamp with time zone");
+            entity.Property(e => e.ValidUntil)
+                .HasColumnName("valid_until")
+                .HasColumnType("timestamp with time zone");
 
-	    entity.Property(e => e.IsActive)
-	        .HasColumnName("is_active")
-	        .HasDefaultValue(true)
-	        .IsRequired();
+            entity.Property(e => e.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
 
-	    entity.Property(e => e.CreatedAt)
-	        .HasColumnName("created_at")
-	        .HasColumnType("timestamp with time zone")
-	        .HasDefaultValueSql("CURRENT_TIMESTAMP")
-	        .IsRequired();
+            entity.Property(e => e.CreatedAt)
+                .HasColumnName("created_at")
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
 
-	    entity.HasIndex(e => new { e.UserId, e.AccessPointId })
-	        .IsUnique();
+            entity.HasIndex(e => new { e.UserId, e.AccessPointId })
+                .IsUnique();
 
-	    entity.HasOne(e => e.User)
-	        .WithMany(e => e.AccessPermissions)
-	        .HasForeignKey(e => e.UserId)
-	        .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.User)
+                .WithMany(e => e.AccessPermissions)
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
 
-	    entity.HasOne(e => e.AccessPoint)
-	        .WithMany(e => e.AccessPermissions)
-	        .HasForeignKey(e => e.AccessPointId)
-	        .OnDelete(DeleteBehavior.Restrict);
-	});
+            entity.HasOne(e => e.AccessPoint)
+                .WithMany(e => e.AccessPermissions)
+                .HasForeignKey(e => e.AccessPointId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
         // AccessLogStatus
         modelBuilder.Entity<AccessLogStatus>(entity =>
@@ -635,6 +636,63 @@ public class AppDbContext : DbContext
                 .WithMany(e => e.AccessLogs)
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Notification
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.ToTable("notification");
+
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.Id)
+                .HasColumnName("id")
+                .UseIdentityByDefaultColumn();
+
+            entity.Property(e => e.AccountId)
+                .HasColumnName("account_id")
+                .IsRequired();
+
+            entity.Property(e => e.RelatedUserId)
+                .HasColumnName("related_user_id");
+
+            entity.Property(e => e.Type)
+                .HasColumnName("type")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(e => e.Title)
+                .HasColumnName("title")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(e => e.Message)
+                .HasColumnName("message")
+                .HasColumnType("text")
+                .IsRequired();
+
+            entity.Property(e => e.IsRead)
+                .HasColumnName("is_read")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(e => e.CreatedAt)
+                .HasColumnName("created_at")
+                .HasColumnType("timestamp with time zone")
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .IsRequired();
+
+            entity.HasOne(e => e.Account)
+                .WithMany()
+                .HasForeignKey(e => e.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.RelatedUser)
+                .WithMany()
+                .HasForeignKey(e => e.RelatedUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(e => new { e.AccountId, e.IsRead, e.CreatedAt });
         });
     }
 }

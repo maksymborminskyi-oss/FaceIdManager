@@ -1,0 +1,165 @@
+@implements IAsyncDisposable
+@inject NotificationsApiClient NotificationsClient
+@inject NavigationManager Navigation
+
+<div class="notifications">
+    <button class="notification-button"
+            type="button"
+            title="Сповіщення"
+            @onclick="ToggleDropdown">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+            <path d="M10 21h4" />
+        </svg>
+
+        @if (UnreadCount > 0)
+        {
+            <span class="notification-badge">
+                @(UnreadCount > 99 ? "99+" : UnreadCount.ToString())
+            </span>
+        }
+    </button>
+
+    @if (IsOpen)
+    {
+        <div class="notification-dropdown">
+            <div class="notification-header">
+                <span>Сповіщення</span>
+
+                @if (UnreadCount > 0)
+                {
+                    <button type="button" @onclick="MarkAllAsRead">
+                        Прочитати всі
+                    </button>
+                }
+            </div>
+
+            @if (Notifications.Count == 0)
+            {
+                <div class="notification-empty">
+                    Сповіщень поки немає
+                </div>
+            }
+            else
+            {
+                <div class="notification-list">
+                    @foreach (var notification in Notifications)
+                    {
+                        <button type="button"
+                                class="notification-item @(notification.IsRead ? "" : "unread")"
+                                @onclick="() => OpenNotification(notification)">
+                            <span class="notification-item-title">
+                                @notification.Title
+                            </span>
+
+                            <span class="notification-message">
+                                @notification.Message
+                            </span>
+
+                            <span class="notification-date">
+                                @notification.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                            </span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<NotificationResponse> Notifications = [];
+    private int UnreadCount;
+    private bool IsOpen;
+    private readonly CancellationTokenSource _cts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        _ = RefreshLoopAsync(_cts.Token);
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            Notifications = await NotificationsClient.GetAllAsync(_cts.Token);
+            UnreadCount = await NotificationsClient.GetUnreadCountAsync(_cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Ошибка уведомлений: {ex.Message}");
+        }
+    }
+
+    private async Task RefreshLoopAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void ToggleDropdown()
+    {
+        IsOpen = !IsOpen;
+    }
+
+    private async Task OpenNotification(NotificationResponse notification)
+    {
+        try
+        {
+            if (!notification.IsRead)
+            {
+                await NotificationsClient.MarkAsReadAsync(notification.Id);
+                UnreadCount = Math.Max(0, UnreadCount - 1);
+            }
+
+            Notifications.Remove(notification);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Ошибка изменения уведомления: {ex.Message}");
+        }
+
+        IsOpen = false;
+    }
+
+    private async Task MarkAllAsRead()
+    {
+        try
+        {
+            await NotificationsClient.MarkAllAsReadAsync();
+
+            Notifications.Clear();
+            UnreadCount = 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Ошибка изменения уведомлений: {ex.Message}");
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

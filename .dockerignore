@@ -1,0 +1,44 @@
+# Git
+.git
+.gitignore
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# .NET build artifacts
+**/bin/
+**/obj/
+.vs/
+.idea/
+
+# Python environments and cache
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+
+# Local data and backups
+backups/
+**/Storage/Faces/
+**/Storage/BuildingModels/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+
+# Blender source and local 3D assets
+*.blend
+*.glb
+
+# Logs
+*.log
+*.tmp
+
+# Node.js dependencies
+**/node_modules/

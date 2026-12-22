@@ -151,10 +151,20 @@ public class GlbParser
         JsonObject extras,
         GlbModelAnalysis result)
     {
-        var code = ReadString(extras, "fim_code");
-        var name = ReadString(extras, "fim_name");
+        var code = ReadString(extras, "fim_code")?.Trim();
+        var name = ReadString(extras, "fim_name")?.Trim();
         var floor = ReadInt(extras, "fim_floor");
         var enabled = ReadBool(extras, "fim_enabled");
+
+        var nodeName = node.Name?.Trim();
+
+        if (string.IsNullOrWhiteSpace(nodeName))
+        {
+            result.Errors.Add(
+                "Access point node has no valid name.");
+
+            return null;
+        }
 
         var hasErrors = false;
 
@@ -186,6 +196,27 @@ public class GlbParser
             hasErrors = true;
         }
 
+        if (code?.Length > 100)
+        {
+            result.Errors.Add(
+                $"Node '{nodeName}' has a fim_code exceeding 100 characters.");
+            hasErrors = true;
+        }
+
+        if (name?.Length > 150)
+        {
+            result.Errors.Add(
+                $"Node '{nodeName}' has a fim_name exceeding 150 characters.");
+            hasErrors = true;
+        }
+
+        if (nodeName.Length > 255)
+        {
+            result.Errors.Add(
+                $"Access point node name '{nodeName}' exceeds 255 characters.");
+            hasErrors = true;
+        }
+
         if (hasErrors)
         {
             return null;
@@ -211,11 +242,22 @@ public class GlbParser
             1f - 2f * (rotation.Y * rotation.Y + rotation.X * rotation.X))
             * (180f / MathF.PI);
 
+        if (!float.IsFinite(position.X) ||
+            !float.IsFinite(position.Y) ||
+            !float.IsFinite(position.Z) ||
+            !float.IsFinite(rotationY))
+        {
+            result.Errors.Add(
+                $"Node '{node.Name}' contains invalid position or rotation values.");
+
+            return null;
+        }
+
         return new GlbAccessPointMetadata
         {
             Code = code!,
             Name = name!,
-            NodeName = node.Name ?? string.Empty,
+            NodeName = nodeName,
             FloorNumber = floor!.Value,
             IsEnabled = enabled!.Value,
             PositionX = position.X,
@@ -227,14 +269,36 @@ public class GlbParser
 
     private static void ValidateDuplicates(GlbModelAnalysis result)
     {
-        var duplicates = result.AccessPoints
+        var duplicateCodes = result.AccessPoints
             .GroupBy(point => point.Code, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1);
 
-        foreach (var duplicate in duplicates)
+        foreach (var duplicate in duplicateCodes)
         {
             result.Errors.Add(
                 $"Duplicate access point code: '{duplicate.Key}'.");
+        }
+
+        var duplicateNames = result.AccessPoints
+            .GroupBy(point => point.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1);
+
+        foreach (var duplicate in duplicateNames)
+        {
+            result.Errors.Add(
+                $"Duplicate access point name: '{duplicate.Key}'.");
+        }
+
+        var duplicateNodeNames = result.AccessPoints
+            .GroupBy(
+                point => point.NodeName.Trim(),
+                StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1);
+
+        foreach (var duplicate in duplicateNodeNames)
+        {
+            result.Errors.Add(
+                $"Duplicate access point node name: '{duplicate.Key}'.");
         }
     }
 
