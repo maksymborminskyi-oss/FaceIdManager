@@ -16,6 +16,7 @@ The project uses a web application, a REST API, and a separate Python computer-v
 - [Getting started](#getting-started)
 - [Environment configuration](#environment-configuration)
 - [Docker commands](#docker-commands)
+- [Docker deployment guide](DOCKER.md)
 - [Data persistence](#data-persistence)
 - [Face analysis service](#face-analysis-service)
 - [3D building models](#3d-building-models)
@@ -75,7 +76,9 @@ FaceIdManager/
 ├── FaceIdManager.Api/       # ASP.NET Core REST API
 ├── FaceIdManager.Web/       # Blazor web application
 ├── FaceIdManager.Python/    # Python face-analysis service
-├── docker-compose.yml       # Multi-container application configuration
+├── docker-compose.yml       # Compose configuration using Docker Hub images
+├── docker-compose.build.yml # Compose configuration for local image builds
+├── DOCKER.md                # Detailed Docker deployment guide
 ├── .dockerignore
 ├── .gitignore
 ├── .env.example             # Example environment configuration
@@ -106,7 +109,7 @@ The ports can be changed through the environment variables described below.
 ### 1. Clone the repository
 
 ```bash
-git clone [<REPOSITORY_URL>](https://github.com/maksymborminskyi-oss/FaceIdManager.git)
+git clone https://github.com/maksymborminskyi-oss/FaceIdManager.git
 cd FaceIdManager
 ```
 
@@ -120,10 +123,12 @@ cp .env.example .env
 
 Open `.env` and replace all placeholder values. Use strong, unique secrets and passwords. Do not commit `.env` to source control.
 
-### 3. Build the Docker images
+### 3. Pull the Docker images
+
+The prebuilt application images are published on Docker Hub. Pull them with:
 
 ```bash
-docker compose build
+docker compose pull
 ```
 
 ### 4. Start the application
@@ -198,16 +203,23 @@ Stop and remove containers and the Compose network:
 docker compose down
 ```
 
-Rebuild images:
+Pull the latest published images:
 
 ```bash
-docker compose build
+docker compose pull
 ```
 
-Rebuild and recreate services:
+Update and recreate services using the latest images:
 
 ```bash
-docker compose up -d --build
+docker compose pull
+docker compose up -d
+```
+
+Build images locally from source:
+
+```bash
+docker compose -f docker-compose.build.yml up -d --build
 ```
 
 Follow logs for one service:
@@ -226,6 +238,10 @@ docker compose restart api
 ```
 
 > **Important — persistent data:** Do not use `docker compose down -v` unless you intentionally want to delete the Compose-managed volumes. The volumes contain the PostgreSQL database and other persistent application data.
+
+## Docker deployment
+
+For detailed instructions on running, configuring, updating, and building FaceIdManager with Docker, see the [Docker deployment guide](DOCKER.md).
 
 ## Data persistence
 

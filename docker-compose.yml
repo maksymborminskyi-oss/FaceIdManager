@@ -20,9 +20,7 @@ services:
       - faceid-network
 
   python:
-    build:
-      context: ./FaceIdManager.Python
-      dockerfile: Dockerfile
+    image: dima0mida/faceidmanager-python:latest
     container_name: faceid-python
     restart: unless-stopped
     volumes:
@@ -33,9 +31,7 @@ services:
       - faceid-network
 
   api:
-    build:
-      context: .
-      dockerfile: FaceIdManager.Api/Dockerfile
+    image: dima0mida/faceidmanager-api:latest
     container_name: faceid-api
     restart: unless-stopped
     environment:
@@ -74,9 +70,7 @@ services:
       - faceid-network
 
   web:
-    build:
-      context: .
-      dockerfile: FaceIdManager.Web/Dockerfile
+    image: dima0mida/faceidmanager-web:latest
     container_name: faceid-web
     restart: unless-stopped
     environment:
